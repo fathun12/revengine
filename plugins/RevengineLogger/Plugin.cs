@@ -208,6 +208,7 @@ namespace RevengineLogger
                 if (hp == null || instance == null) return;
                 var old = Convert.ToSingle(hp.GetValue(instance, null));
                 if (Math.Abs(old - value) < 0.001f) return;
+                if (old < 0.001f && max != null && Math.Abs(Convert.ToSingle(max.GetValue(instance, null)) - value) < 0.001f) return;
                 lock (Sync)
                 {
                     int n;

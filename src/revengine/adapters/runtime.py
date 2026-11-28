@@ -206,7 +206,7 @@ def _money_section(log: Log) -> Section | None:
     order = sorted(rows.items(), key=lambda kv: -(kv[1][0] - kv[1][1]))
 
     summary = [f"Masuk {_s(total_in)}, keluar {_s(total_out)}, bersih {_s(total_in + total_out)}"]
-    start = next((m.total - m.value for m in money if m.total is not None and m.count == 1), None)
+    start = money[0].total - money[0].value if money and money[0].total is not None else None
     end = next((m.total for m in reversed(money) if m.total is not None), None)
     if start is not None and end is not None:
         summary.append(f"Uang awal (dihitung) {start:,}, uang akhir {end:,}")
