@@ -1,0 +1,43 @@
+"""The flow: detect -> plan -> run -> normalize -> render/save."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from revengine.core.config import WORKSPACE
+from revengine.core.detect import detect
+from revengine.core.registry import plan_for
+from revengine.core.report import Report, Section
+from revengine.render import json_out, markdown, prompt
+
+
+def analyze(path: str | Path) -> Report:
+    path = Path(path)
+    kind = detect(path)
+    report = Report.for_file(path, kind)
+    for adapter in plan_for(kind):
+        try:
+            adapter.run(path, report)
+        except Exception as exc:  # one broken tool must not kill the whole report
+            report.sections.append(
+                Section(
+                    f"Error {adapter.NAME}",
+                    headline=f"Analyzer {adapter.NAME} gagal: {exc}",
+                    summary=[f"Gagal: {exc}"],
+                )
+            )
+    return report
+
+
+def save(report: Report) -> Path:
+    folder = WORKSPACE / f"{report.file}-{report.sha256[:8]}"
+    (folder / "detail").mkdir(parents=True, exist_ok=True)
+
+    md = markdown.render(report)
+    (folder / "report.md").write_text(md, encoding="utf-8")
+    (folder / "report.json").write_text(json_out.render(report), encoding="utf-8")
+    (folder / "prompt.txt").write_text(prompt.render(md), encoding="utf-8")
+    for section in report.sections:
+        if section.detail:
+            (folder / "detail" / f"{section.slug}.txt").write_text("\n".join(section.detail), encoding="utf-8")
+    return folder

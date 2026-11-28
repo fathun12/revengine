@@ -1,0 +1,84 @@
+"""Pull printable strings out of any file and keep the interesting ones."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from revengine.core.report import Report, Section
+
+NAME = "strings"
+MAX_BYTES = 64 * 1024 * 1024
+MAX_DETAIL = 20000
+
+ASCII_RE = re.compile(rb"[\x20-\x7e]{5,}")
+UTF16_RE = re.compile(rb"(?:[\x20-\x7e]\x00){5,}")
+
+# group name -> (pattern, keep the whole string instead of just the match)
+PATTERNS = {
+    "URL": (re.compile(r"https?://[^\s\"'<>]+"), False),
+    "IP": (re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"), False),
+    "PATH": (re.compile(r"[A-Za-z]:\\[^\s\"<>|*?]{3,}"), False),
+    "REGISTRY": (re.compile(r"(?:HKEY_[A-Z_]+|HKLM|HKCU)\\[^\"<>]*"), False),
+    "DLL": (re.compile(r"\b[\w.-]+\.dll\b", re.I), False),
+    "KEYWORD": (
+        re.compile(r"password|passwd|token|secret|api[_-]?key|license|serial|cmd\.exe|powershell", re.I),
+        True,
+    ),
+}
+
+
+def available() -> bool:
+    return True
+
+
+def _valid_ip(text: str) -> bool:
+    parts = [int(p) for p in text.split(".")]
+    return all(p <= 255 for p in parts) and parts[0] != 0
+
+
+def _extract(data: bytes) -> list[str]:
+    found = [m.decode("ascii") for m in ASCII_RE.findall(data)]
+    found += [m.decode("utf-16le") for m in UTF16_RE.findall(data)]
+    return list(dict.fromkeys(found))
+
+
+def _classify(strings: list[str]) -> dict[str, list[str]]:
+    groups: dict[str, list[str]] = {name: [] for name in PATTERNS}
+    for text in strings:
+        for name, (pattern, whole) in PATTERNS.items():
+            match = pattern.search(text)
+            if not match:
+                continue
+            value = text[:120] if whole else match.group(0)
+            if name == "IP" and not _valid_ip(value):
+                continue
+            groups[name].append(value)
+    return {name: list(dict.fromkeys(values)) for name, values in groups.items() if values}
+
+
+def run(path: Path, report: Report) -> None:
+    with path.open("rb") as f:
+        data = f.read(MAX_BYTES)
+    strings = _extract(data)
+    groups = _classify(strings)
+    total = sum(len(values) for values in groups.values())
+
+    summary = [f"{len(strings)} string unik ditemukan"]
+    if path.stat().st_size > MAX_BYTES:
+        summary.append(f"Catatan: hanya {MAX_BYTES // 1024 // 1024} MB pertama yang dibaca")
+    for name, values in groups.items():
+        shown = " | ".join(v[:100] for v in values[:5])
+        more = f" (+{len(values) - 5} lagi)" if len(values) > 5 else ""
+        summary.append(f"{name} ({len(values)}): {shown}{more}")
+
+    detail: list[str] = []
+    for name, values in groups.items():
+        detail += [f"== {name} ==", *values, ""]
+    detail += ["== SEMUA STRING ==", *strings[:MAX_DETAIL]]
+    if len(strings) > MAX_DETAIL:
+        detail.append(f"... dipotong, total {len(strings)} string")
+
+    counts = ", ".join(f"{len(values)} {name}" for name, values in groups.items())
+    headline = f"{total} string menarik ({counts})" if total else "Tidak ada string menarik"
+    report.sections.append(Section("Strings", headline=headline, summary=summary, detail=detail))

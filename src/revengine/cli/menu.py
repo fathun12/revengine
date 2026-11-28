@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 
 import questionary
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
 from revengine import __version__
 from revengine.core.detect import detect
+from revengine.core.pipeline import analyze, save
 from revengine.core.report import Report
 
 console = Console()
@@ -34,6 +38,55 @@ def _show_info(report: Report) -> None:
     table.add_row("Ukuran", f"{report.size:,} byte")
     table.add_row("SHA-256", report.sha256)
     console.print(Panel(table, title="File target", expand=False))
+
+
+def _copy_to_clipboard(file: Path) -> bool:
+    """Copy a UTF-8 text file to the Windows clipboard via PowerShell."""
+    command = "Get-Content -Raw -Encoding UTF8 -LiteralPath $env:REVENGINE_FILE | Set-Clipboard"
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", command],
+        env={**os.environ, "REVENGINE_FILE": str(file)},
+        capture_output=True,
+    )
+    return result.returncode == 0
+
+
+def _show_result(report: Report, folder: Path) -> None:
+    lines = [f"[bold]{escape(report.file)}[/bold] · {report.kind.value}", ""]
+    lines += [f"  • {escape(s.headline)}" for s in report.sections if s.headline]
+    lines += ["", f"Laporan: {escape(str(folder))}"]
+    console.print(Panel("\n".join(lines), title="Hasil analisis", expand=False))
+
+
+def _run_quick(path: Path) -> str:
+    """Run the quick analysis and show the result menu. Returns 'other' or 'quit'."""
+    with console.status("Menganalisis..."):
+        report = analyze(path)
+        folder = save(report)
+    if not report.sections:
+        console.print("[yellow]Jenis file ini belum didukung analisisnya. Ditunggu di ronde berikutnya.[/yellow]")
+        return "other"
+
+    _show_result(report, folder)
+    while True:
+        choice = questionary.select(
+            "Mau ngapain?",
+            choices=[
+                questionary.Choice("Salin Prompt Lanjutan ke clipboard", "copy"),
+                questionary.Choice("Buka folder hasil", "open"),
+                questionary.Choice("Analisis file lain", "other"),
+                questionary.Choice("Keluar", "quit"),
+            ],
+        ).ask()
+        if choice == "copy":
+            if _copy_to_clipboard(folder / "prompt.txt"):
+                console.print("[green]Prompt sudah disalin. Tekan Ctrl+V di chat AI, lalu isi bagian 'Tujuanku'.[/green]")
+            else:
+                console.print("[red]Gagal menyalin. Buka prompt.txt di folder hasil dan salin manual.[/red]")
+        elif choice == "open":
+            os.startfile(folder)
+        else:
+            return choice or "quit"
 
 
 def main() -> None:
@@ -66,6 +119,8 @@ def main() -> None:
         if choice == "change":
             report = None
         elif choice == "quick":
-            console.print("[yellow]Analisis cepat belum dipasang. Ini dikerjakan di ronde berikutnya.[/yellow]")
+            if _run_quick(target) == "quit":
+                break
+            report = None
 
     console.print("Sampai jumpa!")

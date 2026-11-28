@@ -14,6 +14,11 @@ class Section:
     name: str
     summary: list[str] = field(default_factory=list)  # Level 1: short, goes in the main report
     detail: list[str] = field(default_factory=list)  # Level 2: saved separately, asked on demand
+    headline: str = ""  # one-line takeaway shown on the CLI result screen
+
+    @property
+    def slug(self) -> str:
+        return self.name.lower().replace(" ", "-")
 
 
 @dataclass
@@ -48,6 +53,7 @@ class Report:
             "sections": [
                 {
                     "name": s.name,
+                    "headline": s.headline,
                     "summary": s.summary,
                     **({"detail": s.detail} if with_detail else {}),
                 }
