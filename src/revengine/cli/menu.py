@@ -15,6 +15,7 @@ from rich.table import Table
 from revengine import __version__
 from revengine.core.detect import detect
 from revengine.core.pipeline import analyze, save
+from revengine.core.registry import DEEP
 from revengine.core.report import Report
 
 console = Console()
@@ -58,10 +59,10 @@ def _show_result(report: Report, folder: Path) -> None:
     console.print(Panel("\n".join(lines), title="Hasil analisis", expand=False))
 
 
-def _run_quick(path: Path) -> str:
+def _run_quick(path: Path, deep: bool = False) -> str:
     """Run the quick analysis and show the result menu. Returns 'other' or 'quit'."""
-    with console.status("Menganalisis..."):
-        report = analyze(path)
+    with console.status("Menganalisis... (analisis dalam bisa belasan menit)" if deep else "Menganalisis..."):
+        report = analyze(path, deep)
         folder = save(report)
     if not report.sections:
         console.print("[yellow]Jenis file ini belum didukung analisisnya. Ditunggu di ronde berikutnya.[/yellow]")
@@ -109,6 +110,7 @@ def main() -> None:
             "Mau ngapain?",
             choices=[
                 questionary.Choice("Analisis cepat", "quick"),
+                questionary.Choice("Analisis dalam (Ghidra, bisa belasan menit)", "deep"),
                 questionary.Choice("Ganti file target", "change"),
                 questionary.Choice("Keluar", "quit"),
             ],
@@ -122,5 +124,12 @@ def main() -> None:
             if _run_quick(target) == "quit":
                 break
             report = None
+        elif choice == "deep":
+            if report.kind not in DEEP:
+                console.print("[yellow]Jenis file ini belum punya analisis dalam.[/yellow]")
+            else:
+                if _run_quick(target, deep=True) == "quit":
+                    break
+                report = None
 
     console.print("Sampai jumpa!")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from revengine.adapters import jadx, pe, strings
+from revengine.adapters import ghidra, jadx, pe, strings
 from revengine.core.detect import Kind
 
 PLAN: dict[Kind, list[ModuleType]] = {
@@ -18,5 +18,13 @@ PLAN: dict[Kind, list[ModuleType]] = {
 }
 
 
-def plan_for(kind: Kind) -> list[ModuleType]:
-    return PLAN.get(kind, [])
+# Slow, opt-in analysis chosen from the menu; runs after the quick analyzers.
+DEEP: dict[Kind, list[ModuleType]] = {
+    Kind.PE_EXE: [ghidra],
+    Kind.PE_DLL: [ghidra],
+    Kind.ELF: [ghidra],
+}
+
+
+def plan_for(kind: Kind, deep: bool = False) -> list[ModuleType]:
+    return PLAN.get(kind, []) + (DEEP.get(kind, []) if deep else [])

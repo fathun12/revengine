@@ -1,0 +1,139 @@
+"""Deep analysis with Ghidra headless. Slow (minutes), so it is opt-in from the menu."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+from revengine.adapters.pe import LOOKUP
+from revengine.core.config import TOOLS, WORKSPACE
+from revengine.core.report import Report, Section
+
+NAME = "ghidra"
+SCRIPT_DIR = Path(__file__).parent / "ghidra_scripts"
+SCRIPT = "ExportAnalysis.java"
+ANALYSIS_TIMEOUT = 900  # seconds Ghidra may spend on auto-analysis
+TIMEOUT = 1800  # seconds before the whole process is killed
+MAX_DETAIL = 20000
+PLAIN_PATH = re.compile(r"[\w.:\\/-]+", re.ASCII)
+
+
+def _tools() -> tuple[Path | None, Path | None]:
+    launcher = next((TOOLS / "ghidra").glob("ghidra_*/support/analyzeHeadless.bat"), None)
+    jdk = next((TOOLS / "jdk25").glob("jdk-*"), None)
+    return launcher, jdk
+
+
+def available() -> bool:
+    launcher, jdk = _tools()
+    return bool(launcher and jdk and (jdk / "bin" / "java.exe").is_file())
+
+
+def _plain_input(path: Path, scratch: Path) -> Path:
+    """Ghidra's launcher can choke on spaces or odd characters, so copy such files to a plain name."""
+    if PLAIN_PATH.fullmatch(str(path)):
+        return path
+    copy = scratch / f"target{path.suffix}"
+    shutil.copy2(path, copy)
+    return copy
+
+
+def _run_killing_children(command: list[str], env: dict[str, str]) -> str:
+    """Run a command; on timeout or Ctrl+C also kill the Java process that the .bat started."""
+    proc = subprocess.Popen(
+        command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+    )
+    try:
+        log, _ = proc.communicate(timeout=TIMEOUT)
+    except BaseException:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        raise
+    return log
+
+
+def run(path: Path, report: Report) -> None:
+    launcher, jdk = _tools()
+    out = (report.workdir or path.parent) / "ghidra"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "summary.txt").unlink(missing_ok=True)  # never reuse a stale result
+
+    scratch = WORKSPACE / "_ghidra" / report.sha256[:8]
+    (scratch / "proj").mkdir(parents=True, exist_ok=True)
+    try:
+        suspicious = scratch / "suspicious.txt"
+        suspicious.write_text("\n".join(sorted(LOOKUP)), encoding="utf-8")
+        command = [
+            str(launcher), str(scratch / "proj"), "p",
+            "-import", str(_plain_input(path, scratch)),
+            "-scriptPath", str(SCRIPT_DIR),
+            "-postScript", SCRIPT,
+            "-deleteProject",
+            "-analysisTimeoutPerFile", str(ANALYSIS_TIMEOUT),
+        ]
+        env = {
+            **os.environ,
+            "JAVA_HOME": str(jdk),
+            "REVENGINE_OUT": str(out),
+            "REVENGINE_SUSPICIOUS": str(suspicious),
+        }
+        log = _run_killing_children(command, env)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+    if not (out / "summary.txt").is_file():
+        raise RuntimeError("Ghidra tidak menghasilkan hasil. Akhir log: " + log[-500:].strip())
+    report.sections += summarize(out)
+
+
+def _read_summary(file: Path) -> dict[str, str]:
+    lines = file.read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+def _interesting(rows: list[str]) -> list[tuple[str, str, str, str]]:
+    found = []
+    for row in rows[1:]:  # first row is the header
+        cols = row.split("\t")
+        if len(cols) >= 5 and cols[4]:
+            found.append((cols[0], cols[1], cols[2], cols[4]))
+    found.sort(key=lambda r: -len(r[3].split(",")))
+    return found
+
+
+def summarize(out: Path) -> list[Section]:
+    """Turn the files written by ExportAnalysis.java into report sections. Easy to test."""
+    info = _read_summary(out / "summary.txt")
+    rows = (out / "functions.tsv").read_text(encoding="utf-8").splitlines()
+    code_file = out / "pseudocode.c"
+    pseudocode = code_file.read_text(encoding="utf-8").splitlines() if code_file.is_file() else []
+
+    hits = _interesting(rows)
+    functions = int(info.get("functions", 0))
+    named = int(info.get("named", 0))
+    overview = [
+        f"Prosesor/bahasa: {info.get('language', '?')}",
+        f"Image base: {info.get('image_base', '?')}",
+        f"{functions} fungsi ({named} bernama, {functions - named} otomatis FUN_*)",
+        f"{len(hits)} fungsi memanggil API mencurigakan; {info.get('decompiled', 0)} teratas didekompilasi",
+    ]
+    top = [f"{addr} {name} ({size} byte): {apis.replace(',', ', ')}" for addr, name, size, apis in hits[:10]]
+    return [
+        Section(
+            "Ghidra",
+            headline=f"Ghidra: {functions} fungsi, {len(hits)} memanggil API mencurigakan",
+            summary=overview,
+        ),
+        Section(
+            "Fungsi menarik",
+            summary=top or ["Tidak ada fungsi yang memanggil API mencurigakan"],
+            detail=pseudocode,
+        ),
+        Section(
+            "Daftar fungsi",
+            summary=["Daftar lengkap (alamat, nama, ukuran, jumlah pemanggil, API) ada di detail"],
+            detail=rows[:MAX_DETAIL],
+        ),
+    ]
