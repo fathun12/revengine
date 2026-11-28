@@ -54,7 +54,11 @@ def _classify(strings: list[str]) -> dict[str, list[str]]:
             value = text[:120] if whole else match.group(0)
             if name == "IP" and not _valid_ip(value):
                 continue
-            if name == "KEYWORD" and "SPDX-License-Identifier" in text:
+            if name == "KEYWORD" and ("SPDX-License-Identifier" in text or "Copyright" in text or text.startswith("License")):
+                continue
+            if name == "PATH" and (".cargo\\registry" in value or "\\rustc\\" in value):
+                continue
+            if name == "URL" and any(c in value for c in "${}`"):
                 continue
             groups[name].append(value)
     return {name: list(dict.fromkeys(values)) for name, values in groups.items() if values}

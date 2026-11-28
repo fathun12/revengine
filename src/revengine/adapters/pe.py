@@ -113,7 +113,7 @@ def _sections(pe: pefile.PE, report: Report) -> Section:
         can_write = bool(s.Characteristics & WRITE_FLAG)
         flags = ("X" if can_exec else "-") + ("W" if can_write else "-")
         rows.append(f"{name:<8} entropi {entropy:.2f}, ukuran {s.SizeOfRawData:,} byte, izin {flags}")
-        if entropy >= HIGH_ENTROPY and s.SizeOfRawData > 0:
+        if entropy >= HIGH_ENTROPY and s.SizeOfRawData >= 65536:
             high += 1
         if can_exec and can_write:
             writable_exec.append(name)

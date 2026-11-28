@@ -58,7 +58,8 @@ def find_assets(data: bytes, ranges: list[tuple[int, int]], base: int, size: int
             try:
                 assets.setdefault(name, brotli.decompress(body))
             except brotli.error:
-                failed += 1
+                if not body[:16].isascii():
+                    failed += 1
     return assets, failed
 
 
