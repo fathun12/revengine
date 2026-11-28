@@ -7,6 +7,7 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
+from revengine.core import query
 from revengine.core.config import WORKSPACE
 from revengine.core.pipeline import analyze, save
 
@@ -79,6 +80,19 @@ def list_reports() -> list[dict]:
             }
         )
     return rows
+
+
+@mcp.tool()
+def ghidra_query(report_id: str, command: str, arg: str = "") -> str:
+    """Ask one question about a binary that was analyzed with analyze_file(deep=True).
+
+    command is one of: functions (arg = name filter, may be empty), decompile (arg = function
+    name or address), disasm (arg = name or address), callers (who calls this function),
+    callees (what this function calls), strings (arg = text filter, may be empty).
+    Every answer starts with its source (file, sha256) and lists addresses and function names.
+    """
+    _report_dir(report_id)
+    return query.ask(report_id, command, arg)
 
 
 def main() -> None:

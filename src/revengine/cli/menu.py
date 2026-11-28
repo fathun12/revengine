@@ -15,6 +15,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from revengine import __version__
+from revengine.core import query
 from revengine.core.config import WORKSPACE
 from revengine.core.detect import detect
 from revengine.core.pipeline import analyze, save
@@ -111,6 +112,36 @@ def _run_runtime() -> str:
     return _run_quick(copy)
 
 
+def _run_ask() -> None:
+    """Ask questions about a kept Ghidra analysis; each answer is copied for a chat AI."""
+    ids = query.analyses()
+    if not ids:
+        console.print("[yellow]Belum ada analisis dalam yang tersimpan. Jalankan 'Analisis dalam' pada sebuah file dulu.[/yellow]")
+        return
+    report_id = questionary.select("Pilih hasil analisis:", choices=ids).ask()
+    if not report_id:
+        return
+    labels = {label: key for key, (label, _) in query.COMMANDS.items()}
+    while True:
+        picked = questionary.select("Mau tanya apa?", choices=[*labels, "Selesai"]).ask()
+        if picked in (None, "Selesai"):
+            return
+        command = labels[picked]
+        arg = questionary.text(query.COMMANDS[command][1] + ":").ask() or ""
+        try:
+            with console.status("Bertanya ke Ghidra..."):
+                answer = query.ask(report_id, command, arg)
+        except Exception as exc:
+            console.print(f"[red]Gagal:[/red] {escape(str(exc))}")
+            continue
+        lines = answer.splitlines()
+        console.print(escape("\n".join(lines[:40])))
+        if len(lines) > 40:
+            console.print(f"[dim]... {len(lines) - 40} baris lagi ada di jawaban yang disalin[/dim]")
+        if _copy_to_clipboard(WORKSPACE / report_id / "ghidra" / "jawaban.txt"):
+            console.print("[green]Jawaban sudah disalin. Tekan Ctrl+V di chat AI.[/green]")
+
+
 def main() -> None:
     console.print(
         Panel(f"[bold]revengine[/bold] v{__version__}\nMesin bongkar file otomatis", expand=False)
@@ -124,6 +155,7 @@ def main() -> None:
                 choices=[
                     questionary.Choice("Analisis file", "file"),
                     questionary.Choice("Baca catatan runtime (RevengineLogger)", "runtime"),
+                    questionary.Choice("Tanya fungsi (hasil analisis dalam Ghidra)", "ask"),
                     questionary.Choice("Keluar", "quit"),
                 ],
             ).ask()
@@ -132,6 +164,9 @@ def main() -> None:
             if start == "runtime":
                 if _run_runtime() == "quit":
                     break
+                continue
+            if start == "ask":
+                _run_ask()
                 continue
             target = _pick_file()
             if target is None:

@@ -61,6 +61,7 @@ def run(path: Path, report: Report) -> None:
     (out / "summary.txt").unlink(missing_ok=True)  # never reuse a stale result
 
     scratch = WORKSPACE / "_ghidra" / report.sha256[:8]
+    shutil.rmtree(scratch / "proj", ignore_errors=True)  # fresh analysis; the new project is kept for queries
     (scratch / "proj").mkdir(parents=True, exist_ok=True)
     try:
         suspicious = scratch / "suspicious.txt"
@@ -70,7 +71,6 @@ def run(path: Path, report: Report) -> None:
             "-import", str(_plain_input(path, scratch)),
             "-scriptPath", str(SCRIPT_DIR),
             "-postScript", SCRIPT,
-            "-deleteProject",
             "-analysisTimeoutPerFile", str(ANALYSIS_TIMEOUT),
         ]
         env = {
@@ -81,10 +81,13 @@ def run(path: Path, report: Report) -> None:
         }
         log = _run_killing_children(command, env)
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        (scratch / "suspicious.txt").unlink(missing_ok=True)
+        for copy in scratch.glob("target.*"):
+            copy.unlink(missing_ok=True)
 
     if not (out / "summary.txt").is_file():
         raise RuntimeError("Ghidra tidak menghasilkan hasil. Akhir log: " + log[-500:].strip())
+    (out / "project.txt").write_text(str(scratch / "proj"), encoding="utf-8")
     report.sections += summarize(out)
 
 
