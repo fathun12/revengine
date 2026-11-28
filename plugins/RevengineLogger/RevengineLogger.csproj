@@ -14,6 +14,10 @@
       <HintPath>$(GameDir)\BepInEx\core\0Harmony.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(GameDir)\LetsSchool_Data\Managed\UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="UnityEngine.CoreModule">
       <HintPath>$(GameDir)\LetsSchool_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
