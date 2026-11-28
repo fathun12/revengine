@@ -69,3 +69,16 @@ def test_scores_summed_per_name_old_and_new_format():
         ]
     )
     assert runtime._scores(log) == {"SportsScore": [13, 13], "ArtsScore": [3, 3]}
+
+
+def test_watch_lines_summed_and_compared_between_marks():
+    log = runtime.parse(
+        [
+            "01:00:00 | TANDA 1 | total=100",
+            "01:00:05 | PANTAU | Game.Wallet::Gold | 3 kejadian | selisih +30 | terakhir=70 -> 100",
+            "01:00:10 | PANTAU | Game.Wallet::Gold | 2 kejadian | selisih -10 | terakhir=100 -> 90",
+            "01:00:11 | TANDA 2 | total=120",
+        ]
+    )
+    assert "Game.Wallet::Gold: 5 kejadian, selisih +20" in runtime._watch_section(log).summary[0]
+    assert "Game.Wallet::Gold: 5 kejadian, selisih +20" in runtime._marks_section(log).summary[0]

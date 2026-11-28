@@ -18,6 +18,7 @@ KEYWORDS = {
 TOKEN = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 BACKING = re.compile(r"<(.+)>k__BackingField")
 TOP = 10
+ACTIVE_TARGETS = 40
 
 Types = dict[str, tuple[list[str], list[str]]]
 
@@ -44,7 +45,11 @@ def run(path: Path, report: Report) -> None:
         types = _collect(typedefs)
     finally:
         pe.close()
-    report.sections.append(_build(types))
+    section = _build(types)
+    written = _write_targets(types, report)
+    if written:
+        section.summary.append(f"Daftar target pencatat runtime: {written} (salin ke BepInEx\\config\\revengine.targets.txt)")
+    report.sections.append(section)
 
 
 def _text(item) -> str:
@@ -74,6 +79,43 @@ def _collect(typedefs) -> Types:
         fields += _names(row.FieldList)
         methods += _names(row.MethodList)
     return types
+
+
+def _targets(types: Types) -> list[str]:
+    """Hookable members (Class::Member): auto-property names and trainer-like method names, best classes first."""
+    found: dict[str, list[str]] = {}
+    for cls, (fields, methods) in types.items():
+        names: set[str] = set()
+        for field in fields:
+            match = BACKING.fullmatch(field)
+            if match and _hit(match.group(1)):
+                names.add(match.group(1))
+        for method in methods:
+            if method.startswith("set_") and _hit(method[4:]):
+                names.add(method[4:])
+            elif not method.startswith(("get_", ".")) and _hit(method):
+                names.add(method)
+        if names:
+            found[cls] = sorted(names)
+    ranked = sorted(found.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    return [f"{cls}::{name}" for cls, names in ranked for name in names]
+
+
+def _write_targets(types: Types, report: Report) -> str:
+    targets = _targets(types)
+    if not targets:
+        return ""
+    folder = Path(report.workdir)
+    folder.mkdir(parents=True, exist_ok=True)
+    out = [
+        "# revengine targets: satu baris = Class::Member (method atau properti).",
+        "# Baris berawalan # diabaikan. Hapus tanda # untuk mengaktifkan target.",
+        "# Nama hanyalah petunjuk, bukan bukti nilai di game.",
+    ]
+    out += [t if n < ACTIVE_TARGETS else f"# {t}" for n, t in enumerate(targets)]
+    path = folder / "targets.txt"
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    return str(path)
 
 
 def _clean(name: str) -> str:

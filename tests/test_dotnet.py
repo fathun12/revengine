@@ -24,3 +24,13 @@ def test_build_counts_and_detail():
     assert any("2 field dan 1 method" in line for line in section.summary)
     assert section.detail[0] == "Game.Player"
     assert "  field: HP, MaxHP" in section.detail
+
+
+def test_targets_from_properties_and_methods():
+    from revengine.adapters import dotnet
+
+    types = {
+        "A.Wallet": (["<Gold>k__BackingField", "x"], ["set_Gold", "AddMoney", "get_Gold", ".ctor"]),
+        "A.Other": (["name"], ["Run"]),
+    }
+    assert dotnet._targets(types) == ["A.Wallet::AddMoney", "A.Wallet::Gold"]

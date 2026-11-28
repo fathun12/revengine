@@ -50,6 +50,15 @@ class Hp:
 
 
 @dataclass
+class Watch:
+    sec: int
+    target: str
+    count: int
+    delta: float | None
+    raw: str
+
+
+@dataclass
 class Log:
     header: str = ""
     hooks: list[str] = field(default_factory=list)
@@ -65,7 +74,7 @@ def available() -> bool:
 
 def run(path: Path, report: Report) -> None:
     log = parse(path.read_text(encoding="utf-8-sig", errors="replace").splitlines())
-    sections = [_session(log), _money_section(log), _marks_section(log), _hp_section(log)]
+    sections = [_session(log), _money_section(log), _marks_section(log), _hp_section(log), _watch_section(log)]
     report.sections += [s for s in sections if s]
 
 
@@ -90,6 +99,8 @@ def parse(lines: list[str]) -> Log:
                 log.items.append(Mark(sec, int(tag.split()[1]), _total(parts), raw))
             elif tag == "HP":
                 log.items.append(_hp(sec, parts, raw))
+            elif tag == "PANTAU":
+                log.items.append(_watch(sec, parts, raw))
             elif tag in ("OK", "ERROR"):
                 log.hooks.append(f"{tag}: {' | '.join(parts[1:])}")
             elif tag == "CATATAN":
@@ -126,6 +137,14 @@ def _money(sec: int, parts: list[str], raw: str) -> Money:
 def _hp(sec: int, parts: list[str], raw: str) -> Hp:
     old, new = CHANGE.match(parts[3]).groups()
     return Hp(sec, parts[1], parts[2].removeprefix("id="), float(old), float(new), raw)
+
+
+def _watch(sec: int, parts: list[str], raw: str) -> Watch:
+    delta = None
+    for p in parts[3:]:
+        if p.startswith("selisih "):
+            delta = float(p[8:])
+    return Watch(sec, parts[1], int(parts[2].split()[0]), delta, raw)
 
 
 def _clock(sec: int) -> str:
@@ -266,6 +285,12 @@ def _interval(a: Mark, b: Mark, between: list) -> str:
     text = f"TANDA {a.number} -> {b.number} ({_clock(a.sec)} - {_clock(b.sec)}, {span} detik): {head}"
     if top:
         text += "; " + ", ".join(f"{k} {_s(by_kind[k])} ({count[k]}x)" for k in top)
+    watch = [i for i in between if isinstance(i, Watch)]
+    for target in sorted({w.target for w in watch}):
+        rows = [w for w in watch if w.target == target]
+        deltas = [w.delta for w in rows if w.delta is not None]
+        extra = f", selisih {_fs(sum(deltas))}" if deltas else ""
+        text += f"; {target}: {sum(w.count for w in rows)} kejadian{extra}"
     hp = [i for i in between if isinstance(i, Hp)]
     for target in sorted({h.target for h in hp}):
         rows = [h for h in hp if h.target == target]
@@ -291,6 +316,29 @@ def _marks_section(log: Log) -> Section:
         summary=summary,
         detail=detail,
     )
+
+
+def _watch_section(log: Log) -> Section | None:
+    watch = [i for i in log.items if isinstance(i, Watch)]
+    if not watch:
+        return None
+    rows: dict[str, list] = defaultdict(lambda: [0, 0.0, False])  # events, net, has numeric
+    for w in watch:
+        row = rows[w.target]
+        row[0] += w.count
+        if w.delta is not None:
+            row[1] += w.delta
+            row[2] = True
+    order = sorted(rows.items(), key=lambda kv: -kv[1][0])
+    summary = []
+    for target, (events, net, numeric) in order[:SHOWN]:
+        extra = f", selisih {_fs(net)}" if numeric else ""
+        summary.append(f"{target}: {events} kejadian{extra}")
+    if len(order) > SHOWN:
+        summary.append(f"... {len(order) - SHOWN} target lagi ada di detail")
+    summary.append("selisih = jumlah angka (argumen pertama untuk method, nilai baru dikurangi lama untuk properti)")
+    headline = f"{len(order)} target dipantau, {sum(r[0] for r in rows.values())} kejadian"
+    return Section("Pantauan", headline=headline, summary=summary, detail=[w.raw for w in watch])
 
 
 def _hp_section(log: Log) -> Section | None:
