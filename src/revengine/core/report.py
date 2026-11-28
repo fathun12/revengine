@@ -28,6 +28,7 @@ class Report:
     size: int
     sha256: str
     sections: list[Section] = field(default_factory=list)
+    workdir: Path | None = None  # folder where this analysis writes its files
 
     @classmethod
     def for_file(cls, path: str | Path, kind: Kind) -> Report:

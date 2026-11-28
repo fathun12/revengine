@@ -15,7 +15,12 @@ def analyze(path: str | Path) -> Report:
     path = Path(path)
     kind = detect(path)
     report = Report.for_file(path, kind)
+    report.workdir = WORKSPACE / f"{report.file}-{report.sha256[:8]}"
     for adapter in plan_for(kind):
+        if not adapter.available():
+            note = f"Tool {adapter.NAME} tidak ditemukan, bagian ini dilewati"
+            report.sections.append(Section(f"Tool hilang {adapter.NAME}", headline=note, summary=[note]))
+            continue
         try:
             adapter.run(path, report)
         except Exception as exc:  # one broken tool must not kill the whole report
@@ -30,7 +35,7 @@ def analyze(path: str | Path) -> Report:
 
 
 def save(report: Report) -> Path:
-    folder = WORKSPACE / f"{report.file}-{report.sha256[:8]}"
+    folder = report.workdir or WORKSPACE / f"{report.file}-{report.sha256[:8]}"
     (folder / "detail").mkdir(parents=True, exist_ok=True)
 
     md = markdown.render(report)

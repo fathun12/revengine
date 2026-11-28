@@ -22,7 +22,7 @@ PATTERNS = {
     "REGISTRY": (re.compile(r"(?:HKEY_[A-Z_]+|HKLM|HKCU)\\[^\"<>]*"), False),
     "DLL": (re.compile(r"\b[\w.-]+\.dll\b", re.I), False),
     "KEYWORD": (
-        re.compile(r"password|passwd|token|secret|api[_-]?key|license|serial|cmd\.exe|powershell", re.I),
+        re.compile(r"(?<![A-Za-z])(?:password|passwd|token|secret|api[_-]?key|license|serial|cmd\.exe|powershell)(?![A-Za-z])", re.I),
         True,
     ),
 }
@@ -34,7 +34,8 @@ def available() -> bool:
 
 def _valid_ip(text: str) -> bool:
     parts = [int(p) for p in text.split(".")]
-    return all(p <= 255 for p in parts) and parts[0] != 0
+    looks_like_version = parts[2] == 0 and parts[3] == 0
+    return all(p <= 255 for p in parts) and parts[0] != 0 and not looks_like_version
 
 
 def _extract(data: bytes) -> list[str]:
