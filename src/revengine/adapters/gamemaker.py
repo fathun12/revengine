@@ -119,6 +119,21 @@ def _game_section(data_win: Path) -> Section:
     )
 
 
+def _useful(values: list) -> list:
+    """Trainer-like numeric values: skip zeros and internal flags, one example per group."""
+    out, seen = [], set()
+    for k, v in values:
+        if not _hit(k) or "_no_damage_" in k:
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v == 0:
+            continue
+        group = k.rpartition(".")[0]
+        if group in seen:
+            continue
+        seen.add(group)
+        out.append((k, v))
+    return out[:6]
+
 def _json_section(folder: Path) -> Section | None:
     summary, detail, total = [], [], 0
     for file in sorted(folder.glob("*.json")):
@@ -129,7 +144,7 @@ def _json_section(folder: Path) -> Section | None:
             summary.append(f"{file.name}: gagal dibaca ({str(exc)[:60]})")
             continue
         total += len(values)
-        keyed = [(k, v) for k, v in values if _hit(k)]
+        keyed = _useful(values)
         line = f"{file.name}: {len(values)} nilai"
         if keyed:
             line += "; berbau trainer: " + ", ".join(f"{k}={v}" for k, v in keyed[:6])

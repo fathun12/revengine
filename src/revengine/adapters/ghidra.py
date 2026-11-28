@@ -203,7 +203,7 @@ def _callmap(out: Path) -> list[Section]:
     return [
         Section(
             "Peta panggilan",
-            headline=f"Peta panggilan: {len(rows)} fungsi, pohon dari entry point {entry or '?'}",
+            headline=f"Peta panggilan: {len(rows)} fungsi, pohon dari {', '.join(rows[a][0] for a in named) or entry or '?'}",
             summary=tree,
             detail=detail,
             source="callmap.tsv dari Ghidra (fungsi yang dipanggil tiap fungsi, kedalaman 3 dari entry point)",
