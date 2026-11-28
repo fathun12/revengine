@@ -11,6 +11,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,6 +21,8 @@ import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.Data;
+import ghidra.program.model.address.AddressIterator;
 import ghidra.program.model.listing.FunctionIterator;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.InstructionIterator;
@@ -99,13 +102,54 @@ public class ExportAnalysis extends GhidraScript {
             + "functions=" + total + "\n"
             + "named=" + named + "\n"
             + "interesting=" + interesting.size() + "\n"
-            + "decompiled=" + decompiled + "\n";
+            + "decompiled=" + decompiled + "\n"
+            + "entry=" + entryPoint() + "\n";
 
+        writeCallMap(outDir);
         Files.write(outDir.resolve("functions.tsv"), rows, StandardCharsets.UTF_8);
         Files.write(outDir.resolve("pseudocode.c"), code.toString().getBytes(StandardCharsets.UTF_8));
         Files.write(outDir.resolve("summary.txt"), summary.getBytes(StandardCharsets.UTF_8));
     }
 
+    private String entryPoint() {
+        AddressIterator it = currentProgram.getSymbolTable().getExternalEntryPointIterator();
+        return it.hasNext() ? it.next().toString() : "";
+    }
+
+    private void writeCallMap(Path outDir) throws Exception {
+        List<String> rows = new ArrayList<>();
+        rows.add("address\tname\tcallees\tstrings");
+        int count = 0;
+        FunctionIterator all = currentProgram.getFunctionManager().getFunctions(true);
+        while (all.hasNext() && !monitor.isCancelled() && count < MAX_LISTED) {
+            Function f = all.next();
+            count++;
+            if (f.isThunk()) {
+                continue;
+            }
+            List<String> callees = new ArrayList<>();
+            for (Function c : f.getCalledFunctions(monitor)) {
+                if (callees.size() < 15) {
+                    callees.add(c.getName() + "@" + c.getEntryPoint());
+                }
+            }
+            Set<String> texts = new LinkedHashSet<>();
+            InstructionIterator instructions = currentProgram.getListing().getInstructions(f.getBody(), true);
+            while (instructions.hasNext() && texts.size() < 5) {
+                for (Reference ref : instructions.next().getReferencesFrom()) {
+                    Data d = currentProgram.getListing().getDataAt(ref.getToAddress());
+                    if (d != null && d.hasStringValue() && d.getValue() != null) {
+                        String s = d.getValue().toString().replaceAll("[\\t\\r\\n|;]+", " ").trim();
+                        if (s.length() >= 4) {
+                            texts.add(s.length() > 60 ? s.substring(0, 60) : s);
+                        }
+                    }
+                }
+            }
+            rows.add(f.getEntryPoint() + "\t" + f.getName() + "\t" + String.join("|", callees) + "\t" + String.join(";;", texts));
+        }
+        Files.write(outDir.resolve("callmap.tsv"), rows, StandardCharsets.UTF_8);
+    }
     private Set<String> findSuspiciousCalls(Function f, Set<String> suspicious) {
         Set<String> hits = new TreeSet<>();
         InstructionIterator instructions = currentProgram.getListing().getInstructions(f.getBody(), true);

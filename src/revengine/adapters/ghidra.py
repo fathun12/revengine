@@ -107,6 +107,11 @@ def _interesting(rows: list[str]) -> list[tuple[str, str, str, str]]:
 
 
 def summarize(out: Path) -> list[Section]:
+    return _base(out) + _callmap(out)
+
+
+def _base(out: Path) -> list[Section]:
+
     """Turn the files written by ExportAnalysis.java into report sections. Easy to test."""
     info = _read_summary(out / "summary.txt")
     rows = (out / "functions.tsv").read_text(encoding="utf-8").splitlines()
@@ -144,5 +149,66 @@ def summarize(out: Path) -> list[Section]:
             detail=rows[:MAX_DETAIL],
             source="ghidra\\functions.tsv (alamat, nama, ukuran, jumlah pemanggil, API)",
             limit="daftar dipotong di 20000 baris; jumlah pemanggil dihitung otomatis oleh Ghidra",
+        ),
+    ]
+
+
+TREE_LINES = 60
+
+
+def _callmap(out: Path) -> list[Section]:
+    """Call tree from the entry point, plus function hints taken from the strings each function uses."""
+    file = out / "callmap.tsv"
+    if not file.is_file():
+        return []
+    rows: dict[str, tuple[str, list[str], list[str]]] = {}
+    for line in file.read_text(encoding="utf-8").splitlines()[1:]:
+        cols = line.split("\t") + ["", "", ""]
+        rows[cols[0]] = (cols[1], [c for c in cols[2].split("|") if c], [s for s in cols[3].split(";;") if s])
+    entry = _read_summary(out / "summary.txt").get("entry", "")
+
+    tree: list[str] = []
+    seen: set[str] = set()
+
+    def walk(addr: str, depth: int) -> None:
+        if addr in seen or addr not in rows or len(tree) >= TREE_LINES:
+            return
+        seen.add(addr)
+        name, callees, _ = rows[addr]
+        tree.append("  " * depth + f"{name} @ {addr}")
+        if depth >= 3:
+            return
+        for callee in callees:
+            cname, _, caddr = callee.rpartition("@")
+            if caddr in rows:
+                walk(caddr, depth + 1)
+            elif len(tree) < TREE_LINES:
+                tree.append("  " * (depth + 1) + f"{cname} (API atau di luar program)")
+
+    walk(entry, 0)
+    if not tree:
+        tree = ["Entry point tidak ditemukan di daftar fungsi"]
+
+    with_text = sorted(((a, r) for a, r in rows.items() if r[2]), key=lambda kv: -len(kv[1][2]))
+    hints = [f"{a} {r[0]}: " + " | ".join(r[2][:3]) for a, r in with_text[:15]]
+    detail = [
+        f"{a} {r[0]} -> " + ", ".join(c.rpartition("@")[0] for c in r[1]) + (" ; string: " + " | ".join(r[2]) if r[2] else "")
+        for a, r in rows.items()
+    ]
+    return [
+        Section(
+            "Peta panggilan",
+            headline=f"Peta panggilan: {len(rows)} fungsi, pohon dari entry point {entry or '?'}",
+            summary=tree,
+            detail=detail,
+            source="callmap.tsv dari Ghidra (fungsi yang dipanggil tiap fungsi, kedalaman 3 dari entry point)",
+            limit="panggilan lewat pointer atau tabel fungsi tidak terlihat; maksimal 15 pemanggilan per fungsi",
+        ),
+        Section(
+            "Petunjuk fungsi",
+            headline=f"{len(with_text)} fungsi memakai string yang bisa jadi petunjuk fungsinya",
+            summary=hints or ["Tidak ada fungsi yang memakai string terbaca"],
+            source="callmap.tsv: string yang dirujuk instruksi di dalam tiap fungsi",
+            limit="string hanya petunjuk tujuan fungsi, bukan bukti; maksimal 5 string per fungsi",
         ),
     ]
