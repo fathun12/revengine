@@ -15,8 +15,8 @@ namespace RevengineLogger
         private const int MarkKey = 0x4D; // M, used together with Ctrl + Shift
         private const int KeyCtrl = 0x11;
         private const int KeyShift = 0x10;
-        private static int salesCount;
-        private static long salesSum;
+        private static readonly System.Collections.Generic.Dictionary<string, long[]> batched = new System.Collections.Generic.Dictionary<string, long[]>();
+        private static readonly string[] BatchedKinds = { "Sales", "Tuition", "Recycle" };
         private const int MaxLines = 5000;
         private const int HpLimit = 150;
         private const BindingFlags All = BindingFlags.Instance | BindingFlags.Static
@@ -111,13 +111,10 @@ namespace RevengineLogger
         {
             try
             {
-                if (Convert.ToString(__args[1]) == "Sales")
+                var kind = Convert.ToString(__args[1]);
+                if (Array.IndexOf(BatchedKinds, kind) >= 0)
                 {
-                    lock (Sync)
-                    {
-                        salesCount++;
-                        salesSum += Convert.ToInt32(__args[0]);
-                    }
+                    Batch("UANG|" + kind, Convert.ToInt32(__args[0]));
                     return;
                 }
                 FlushSales();
@@ -134,7 +131,11 @@ namespace RevengineLogger
             try
             {
                 if (__args.Length > 0 && __args[0] != null && __args[0].ToString() == "Gold") return; // AddMoney already logged it
-                Write("MATA UANG | " + string.Join(", ", Array.ConvertAll(__args, a => Convert.ToString(a))));
+                long amount;
+                if (__args.Length >= 2 && long.TryParse(Convert.ToString(__args[1], CultureInfo.InvariantCulture), out amount))
+                    Batch("SKOR|" + Convert.ToString(__args[0]), amount);
+                else
+                    Write("MATA UANG | " + string.Join(", ", Array.ConvertAll(__args, a => Convert.ToString(a))));
             }
             catch (Exception e)
             {
@@ -142,18 +143,35 @@ namespace RevengineLogger
             }
         }
 
-        private static void FlushSales()
+        private static void Batch(string key, long amount)
         {
-            int n;
-            long sum;
             lock (Sync)
             {
-                n = salesCount;
-                sum = salesSum;
-                salesCount = 0;
-                salesSum = 0;
+                long[] row;
+                if (!batched.TryGetValue(key, out row)) batched[key] = row = new long[2];
+                row[0]++;
+                row[1] += amount;
             }
-            if (n > 0) Write("UANG | " + (sum > 0 ? "+" : "") + sum + " | jenis=Sales | " + n + " transaksi");
+        }
+
+        private static void FlushSales()
+        {
+            var output = new System.Collections.Generic.List<string>();
+            lock (Sync)
+            {
+                foreach (var pair in batched)
+                {
+                    var parts = pair.Key.Split('|');
+                    var sum = pair.Value[1];
+                    var signed = (sum > 0 ? "+" : "") + sum;
+                    if (parts[0] == "UANG")
+                        output.Add("UANG | " + signed + " | jenis=" + parts[1] + " | " + pair.Value[0] + " transaksi");
+                    else
+                        output.Add("MATA UANG | " + parts[1] + " | " + signed + " | " + pair.Value[0] + " kejadian");
+                }
+                batched.Clear();
+            }
+            foreach (var line in output) Write(line);
         }
 
         private static void HookHp(Harmony harmony)

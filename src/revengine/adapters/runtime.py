@@ -190,6 +190,24 @@ def _jumps(log: Log) -> list[tuple[int, int]]:
     return jumps
 
 
+def _scores(log: Log) -> dict[str, list[int]]:
+    """Per-name [events, total] from MATA UANG lines (new batched format and old one-per-event format)."""
+    rows: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for text in log.currency:
+        try:
+            if " | " in text:
+                name, amount, count = text.split(" | ")[:3]
+                rows[name][0] += int(count.split()[0])
+                rows[name][1] += int(amount)
+            else:
+                name, amount = text.split(", ")[:2]
+                rows[name][0] += 1
+                rows[name][1] += int(float(amount))
+        except (ValueError, IndexError):
+            rows[text][0] += 1
+    return rows
+
+
 def _money_section(log: Log) -> Section | None:
     money = [i for i in log.items if isinstance(i, Money)]
     if not money and not log.currency:
@@ -223,8 +241,9 @@ def _money_section(log: Log) -> Section | None:
         )
     elif money:
         summary.append("Semua perubahan total cocok dengan catatan AddMoney")
-    if log.currency:
-        summary.append(f"Mata uang lain (bukan Gold): {len(log.currency)} catatan, contoh: {log.currency[0]}")
+    scores = sorted(_scores(log).items(), key=lambda kv: -kv[1][0])
+    for name, (events, amount) in scores[:SHOWN]:
+        summary.append(f"Mata uang lain {name}: {events} kejadian, total {_s(amount)}")
 
     headline = f"{len(money)} baris uang, masuk {_s(total_in)}, keluar {_s(total_out)}"
     detail = [m.raw for m in money] + [f"MATA UANG | {c}" for c in log.currency]

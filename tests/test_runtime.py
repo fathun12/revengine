@@ -58,3 +58,14 @@ def test_run_detects_and_builds_all_sections(tmp_path):
     report = Report("runtime.log", Kind.RUNTIME_LOG, 0, "")
     runtime.run(path, report)
     assert [s.name for s in report.sections] == ["Sesi", "Uang", "Tanda", "HP"]
+
+
+def test_scores_summed_per_name_old_and_new_format():
+    log = runtime.parse(
+        [
+            "01:00:00 | MATA UANG | SportsScore, 1, other",
+            "01:00:05 | MATA UANG | SportsScore | +12 | 12 kejadian",
+            "01:00:05 | MATA UANG | ArtsScore | +3 | 3 kejadian",
+        ]
+    )
+    assert runtime._scores(log) == {"SportsScore": [13, 13], "ArtsScore": [3, 3]}
