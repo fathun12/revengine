@@ -19,7 +19,8 @@ CLASS_TIMEOUT = 120
 TOTAL_TIMEOUT = 600
 SHOW = 4  # trainer-like lines per class in the summary
 KEEP = 60  # trainer-like lines per class in the detail
-SKIP = re.compile(r"Panel|Widget|Color|Platte|TextTable|Test|Slider|Button|Popup|Window")
+SKIP = re.compile(r"Panel|Widget|Color|Platte|TextTable|Test|Slider|Button|Popup|Window|Page|Sprite|Music")
+CORE = {"money", "gold", "currency", "hp", "health"}  # classes and lines with these words come first
 IDENT = re.compile(r"[A-Za-z_]\w*")
 
 
@@ -66,20 +67,33 @@ def run(path: Path, report: Report) -> None:
     report.sections.append(Section("ILSpy", headline=headline, summary=summary, detail=detail))
 
 
+def _core(lines: list[str]) -> bool:
+    return any(t.lower() in CORE for line in lines for t in dotnet.TOKEN.findall(line))
+
+
 def _targets(section: Section) -> list[str]:
-    names = [line for line in section.detail if not line.startswith(" ")]
-    return [n for n in names if not SKIP.search(n.rpartition(".")[2])][:MAX_CLASSES]
+    groups: dict[str, list[str]] = {}
+    current = ""
+    for line in section.detail:
+        if line.startswith(" "):
+            groups[current].append(line)
+        else:
+            current = line
+            groups[current] = []
+    names = [n for n in groups if not SKIP.search(n.rpartition(".")[2])]
+    names.sort(key=lambda n: not _core(groups[n]))
+    return names[:MAX_CLASSES]
 
 
 def _lines(code: str) -> list[str]:
     found = []
     for raw in code.splitlines():
         line = raw.strip()
-        if not line or line.startswith(("using ", "namespace ", "//")):
+        if not line or line.startswith(("using ", "namespace ", "//", "[")):
             continue
         if any(dotnet._hit(token) for token in IDENT.findall(line)):
             found.append(line)
-    return list(dict.fromkeys(found))
+    return sorted(dict.fromkeys(found), key=lambda line: not _core([line]))
 
 
 def _decompile(path: Path, cls: str) -> tuple[str, str]:

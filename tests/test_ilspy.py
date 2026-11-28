@@ -17,3 +17,8 @@ def test_lines_keep_only_trainer_like_code():
 
 def test_lines_remove_duplicates():
     assert ilspy._lines("int hp;\nint hp;") == ["int hp;"]
+
+
+def test_core_classes_come_first():
+    section = Section("DotNet", detail=["A.Organization", "  field: score", "A.SchoolModule", "  field: money"])
+    assert ilspy._targets(section) == ["A.SchoolModule", "A.Organization"]
