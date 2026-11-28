@@ -29,6 +29,7 @@ class Report:
     sha256: str
     sections: list[Section] = field(default_factory=list)
     workdir: Path | None = None  # folder where this analysis writes its files
+    scan_limit: int | None = None  # set by an analyzer: only this many bytes are worth scanning for strings
 
     @classmethod
     def for_file(cls, path: str | Path, kind: Kind) -> Report:

@@ -41,17 +41,23 @@ def available() -> bool:
     return JADX.is_file()
 
 
+def _run_killing_children(command: list[str]) -> str:
+    """Run JADX; on timeout or Ctrl+C also kill the Java process that jadx.bat started."""
+    proc = subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+    )
+    try:
+        log, _ = proc.communicate(timeout=TIMEOUT)
+    except BaseException:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        raise
+    return log
+
+
 def run(path: Path, report: Report) -> None:
     out = (report.workdir or path.parent) / "jadx"
     out.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(
-        [str(JADX), "-d", str(out), str(path)],
-        capture_output=True,
-        text=True,
-        errors="replace",
-        timeout=TIMEOUT,
-    )
-    log = proc.stdout + proc.stderr
+    log = _run_killing_children([str(JADX), "-d", str(out), str(path)])
     if not (out / "resources" / "AndroidManifest.xml").is_file() and not (out / "sources").is_dir():
         raise RuntimeError("JADX tidak menghasilkan apa pun. Akhir log: " + log[-300:].strip())
     found = re.search(r"finished with errors, count: (\d+)", log)

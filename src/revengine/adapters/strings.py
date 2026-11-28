@@ -18,7 +18,7 @@ UTF16_RE = re.compile(rb"(?:[\x20-\x7e]\x00){5,}")
 PATTERNS = {
     "URL": (re.compile(r"https?://[^\s\"'<>]+"), False),
     "IP": (re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"), False),
-    "PATH": (re.compile(r"[A-Za-z]:\\[^\s\"<>|*?]{3,}"), False),
+    "PATH": (re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:\\(?:[\w.$~-]+\\)+[\w.$~-]*|(?<![A-Za-z0-9])[A-Za-z]:\\[\w.$~-]+\.\w{1,5}\b"), False),
     "REGISTRY": (re.compile(r"(?:HKEY_[A-Z_]+|HKLM|HKCU)\\[^\"<>]*"), False),
     "DLL": (re.compile(r"\b[\w.-]+\.dll\b", re.I), False),
     "KEYWORD": (
@@ -54,20 +54,23 @@ def _classify(strings: list[str]) -> dict[str, list[str]]:
             value = text[:120] if whole else match.group(0)
             if name == "IP" and not _valid_ip(value):
                 continue
+            if name == "KEYWORD" and "SPDX-License-Identifier" in text:
+                continue
             groups[name].append(value)
     return {name: list(dict.fromkeys(values)) for name, values in groups.items() if values}
 
 
 def run(path: Path, report: Report) -> None:
+    limit = min(MAX_BYTES, report.scan_limit or MAX_BYTES)
     with path.open("rb") as f:
-        data = f.read(MAX_BYTES)
+        data = f.read(limit)
     strings = _extract(data)
     groups = _classify(strings)
     total = sum(len(values) for values in groups.values())
 
     summary = [f"{len(strings)} string unik ditemukan"]
-    if path.stat().st_size > MAX_BYTES:
-        summary.append(f"Catatan: hanya {MAX_BYTES // 1024 // 1024} MB pertama yang dibaca")
+    if path.stat().st_size > limit:
+        summary.append(f"Catatan: hanya {limit / 1024 / 1024:.1f} MB pertama yang dibaca (sisanya overlay terkompres atau terlalu besar)")
     for name, values in groups.items():
         shown = " | ".join(v[:100] for v in values[:5])
         more = f" (+{len(values) - 5} lagi)" if len(values) > 5 else ""

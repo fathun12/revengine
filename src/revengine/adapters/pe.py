@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -50,6 +52,8 @@ LOOKUP = {fn: cat for cat, fns in SUSPICIOUS.items() for fn in fns}
 MACHINES = {0x14C: "x86 (32-bit)", 0x8664: "x64 (64-bit)", 0x1C0: "ARM", 0xAA64: "ARM64"}
 SUBSYSTEMS = {1: "Native", 2: "GUI (jendela)", 3: "Console"}
 HIGH_ENTROPY = 7.0
+OVERLAY_SAMPLE = 4 * 1024 * 1024
+OVERLAY_BIG = 1024 * 1024
 EXEC_FLAG = 0x20000000
 WRITE_FLAG = 0x80000000
 
@@ -67,7 +71,7 @@ def run(path: Path, report: Report) -> None:
                 pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_EXPORT"],
             ]
         )
-        found = [_header(pe), _sections(pe), _imports(pe), _exports(pe)]
+        found = [_header(pe), _sections(pe, report), _imports(pe), _exports(pe)]
         report.sections += [s for s in found if s]
     finally:
         pe.close()
@@ -91,7 +95,14 @@ def _header(pe: pefile.PE) -> Section:
     return Section("Header", headline=headline, summary=summary)
 
 
-def _sections(pe: pefile.PE) -> Section:
+def _entropy(data: bytes) -> float:
+    if not data:
+        return 0.0
+    total = len(data)
+    return -sum(c / total * math.log2(c / total) for c in Counter(data).values())
+
+
+def _sections(pe: pefile.PE, report: Report) -> Section:
     rows: list[str] = []
     high = 0
     writable_exec: list[str] = []
@@ -114,8 +125,23 @@ def _sections(pe: pefile.PE) -> Section:
         )
     if writable_exec:
         summary.append("Bagian yang bisa ditulis sekaligus dijalankan (W+X): " + ", ".join(writable_exec))
-    headline = f"{high} bagian file berentropi tinggi (kemungkinan terkompres/dipack)" if high else ""
-    return Section("Bagian file", headline=headline, summary=summary)
+    parts = []
+    if high:
+        parts.append(f"{high} bagian file berentropi tinggi (kemungkinan terkompres/dipack)")
+    offset = pe.get_overlay_data_start_offset()
+    if offset:
+        data = pe.__data__
+        size = len(data) - offset
+        entropy = _entropy(bytes(data[offset : offset + OVERLAY_SAMPLE]))
+        summary.append(
+            f"Overlay (data setelah bagian terakhir): {size:,} byte, entropi {entropy:.2f} "
+            "(dari 4 MB pertama). Biasanya data installer atau tanda tangan digital; "
+            "entropi tinggi berarti terkompres atau terenkripsi"
+        )
+        if size >= OVERLAY_BIG and entropy >= HIGH_ENTROPY:
+            parts.append(f"overlay {size:,} byte berentropi tinggi (kemungkinan installer/data terkompres)")
+            report.scan_limit = offset
+    return Section("Bagian file", headline="; ".join(parts), summary=summary)
 
 
 def _imports(pe: pefile.PE) -> Section:
