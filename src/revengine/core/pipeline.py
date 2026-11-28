@@ -10,6 +10,8 @@ from revengine.core.registry import plan_for
 from revengine.core.report import Report, Section
 from revengine.render import json_out, markdown, prompt
 
+NATIVE_ONLY = {"ghidra"}  # native decompiler: pointless on .NET assemblies
+
 
 def analyze(path: str | Path, deep: bool = False) -> Report:
     path = Path(path)
@@ -17,6 +19,8 @@ def analyze(path: str | Path, deep: bool = False) -> Report:
     report = Report.for_file(path, kind)
     report.workdir = WORKSPACE / f"{report.file}-{report.sha256[:8]}"
     for adapter in plan_for(kind, deep):
+        if adapter.NAME in NATIVE_ONLY and any(s.name == "DotNet" for s in report.sections):
+            continue
         if not adapter.available():
             note = f"Tool {adapter.NAME} tidak ditemukan, bagian ini dilewati"
             report.sections.append(Section(f"Tool hilang {adapter.NAME}", headline=note, summary=[note]))

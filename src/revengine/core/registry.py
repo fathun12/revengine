@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from revengine.adapters import dotnet, electron, elf, ghidra, jadx, pe, pyc, strings, tauri
+from revengine.adapters import dotnet, electron, elf, ghidra, ilspy, jadx, pe, pyc, strings, tauri
 from revengine.core.detect import Kind
 
 PLAN: dict[Kind, list[ModuleType]] = {
@@ -21,8 +21,8 @@ PLAN: dict[Kind, list[ModuleType]] = {
 
 # Slow, opt-in analysis chosen from the menu; runs after the quick analyzers.
 DEEP: dict[Kind, list[ModuleType]] = {
-    Kind.PE_EXE: [ghidra],
-    Kind.PE_DLL: [ghidra],
+    Kind.PE_EXE: [ghidra, ilspy],
+    Kind.PE_DLL: [ghidra, ilspy],
     Kind.ELF: [ghidra],
 }
 
