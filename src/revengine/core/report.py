@@ -15,6 +15,8 @@ class Section:
     summary: list[str] = field(default_factory=list)  # Level 1: short, goes in the main report
     detail: list[str] = field(default_factory=list)  # Level 2: saved separately, asked on demand
     headline: str = ""  # one-line takeaway shown on the CLI result screen
+    source: str = ""  # evidence: where in the file or tool output this came from
+    limit: str = ""  # what this finding does NOT prove
 
     @property
     def slug(self) -> str:
@@ -57,6 +59,8 @@ class Report:
                     "name": s.name,
                     "headline": s.headline,
                     "summary": s.summary,
+                    "source": s.source,
+                    "limit": s.limit,
                     **({"detail": s.detail} if with_detail else {}),
                 }
                 for s in self.sections

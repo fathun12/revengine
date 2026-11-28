@@ -14,6 +14,10 @@ def render(report: Report) -> str:
     ]
     for section in report.sections:
         out += ["", f"## {section.name}", *[f"- {line}" for line in section.summary]]
+        if section.source:
+            out.append(f"- Bukti: {section.source}")
+        if section.limit:
+            out.append(f"- Batasan: {section.limit}")
 
     with_detail = [s for s in report.sections if s.detail]
     if with_detail:

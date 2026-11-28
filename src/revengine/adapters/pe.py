@@ -92,7 +92,13 @@ def _header(pe: pefile.PE) -> Section:
     if dotnet:
         summary.append("Program .NET (CLR) terdeteksi: dekompiler .NET seperti ILSpy lebih cocok daripada Ghidra")
         headline = "Program .NET terdeteksi (bukan kode native biasa)"
-    return Section("Header", headline=headline, summary=summary)
+    return Section(
+        "Header",
+        headline=headline,
+        summary=summary,
+        source="header PE (FILE_HEADER dan OPTIONAL_HEADER), dibaca dengan pefile",
+        limit="waktu kompilasi bisa dipalsukan; deteksi .NET hanya dari direktori CLR",
+    )
 
 
 def _entropy(data: bytes) -> float:
@@ -141,7 +147,13 @@ def _sections(pe: pefile.PE, report: Report) -> Section:
         if size >= OVERLAY_BIG and entropy >= HIGH_ENTROPY:
             parts.append(f"overlay {size:,} byte berentropi tinggi (kemungkinan installer/data terkompres)")
             report.scan_limit = offset
-    return Section("Bagian file", headline="; ".join(parts), summary=summary)
+    return Section(
+        "Bagian file",
+        headline="; ".join(parts),
+        summary=summary,
+        source="tabel bagian PE dan data setelah bagian terakhir (overlay); entropi dihitung dari isi file",
+        limit="entropi tinggi hanya petunjuk, bukan bukti file dipack; overlay diukur dari 4 MB pertama",
+    )
 
 
 def _imports(pe: pefile.PE) -> Section:
@@ -158,7 +170,13 @@ def _imports(pe: pefile.PE) -> Section:
 
     if not detail:
         note = "Tidak ada import terbaca (mungkin dipack)"
-        return Section("Import", headline=note, summary=[note])
+        return Section(
+            "Import",
+            headline=note,
+            summary=[note],
+            source="tabel import PE (kosong atau tidak terbaca)",
+            limit="program yang dipack sering memuat import saat berjalan, jadi daftar ini bisa kosong padahal ada",
+        )
 
     by_category: dict[str, list[str]] = {}
     for category, fn in hits:
@@ -172,7 +190,14 @@ def _imports(pe: pefile.PE) -> Section:
         headline = f"{len(hits)} import perlu diperhatikan ({', '.join(names[:3])}{extra})"
     else:
         headline = "Tidak ada import yang mencolok"
-    return Section("Import", headline=headline, summary=summary, detail=detail)
+    return Section(
+        "Import",
+        headline=headline,
+        summary=summary,
+        detail=detail,
+        source="tabel import PE; daftar lengkap di detail\\import.txt",
+        limit="import hanya menunjukkan fungsi yang bisa dipanggil, bukan yang pasti dipakai; kategori mencurigakan berdasar nama saja",
+    )
 
 
 def _exports(pe: pefile.PE) -> Section | None:
@@ -187,4 +212,10 @@ def _exports(pe: pefile.PE) -> Section | None:
         return None
     more = " ..." if len(names) > 10 else ""
     summary = [f"{len(names)} fungsi diekspor: {', '.join(names[:10])}{more}"]
-    return Section("Export", summary=summary, detail=names)
+    return Section(
+        "Export",
+        summary=summary,
+        detail=names,
+        source="tabel export PE; daftar lengkap di detail\\export.txt",
+        limit="nama export tidak menjelaskan isi atau fungsi sebenarnya",
+    )
