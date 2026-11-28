@@ -11,7 +11,11 @@ namespace RevengineLogger
     [BepInPlugin("revengine.logger", "Revengine Logger", "0.1.0")]
     public class Plugin : BaseUnityPlugin
     {
-        private const int KeyF8 = 0x77;
+        private const int MarkKey = 0x4D; // M, used together with Ctrl + Shift
+        private const int KeyCtrl = 0x11;
+        private const int KeyShift = 0x10;
+        private static int salesCount;
+        private static long salesSum;
         private const int MaxLines = 5000;
         private const BindingFlags All = BindingFlags.Instance | BindingFlags.Static
             | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy;
@@ -51,11 +55,17 @@ namespace RevengineLogger
             }
         }
 
+        private static bool Held(int key)
+        {
+            return (GetAsyncKeyState(key) & 0x8000) != 0;
+        }
+
         private void Update()
         {
-            var down = (GetAsyncKeyState(KeyF8) & 0x8000) != 0;
+            var down = Held(MarkKey) && Held(KeyCtrl) && Held(KeyShift);
             if (down && !wasDown && Application.isFocused)
             {
+                FlushSales();
                 marks++;
                 string gold;
                 try { gold = Gold(FindSchool()); } catch (Exception) { gold = "?"; }
@@ -68,14 +78,14 @@ namespace RevengineLogger
         {
             try
             {
-                var target = schoolType.GetMethod(method, All);
-                if (target == null)
+                var count = 0;
+                foreach (var target in schoolType.GetMethods(All))
                 {
-                    Write("ERROR | method " + method + " tidak ketemu");
-                    return;
+                    if (target.Name != method || target.DeclaringType != schoolType) continue;
+                    harmony.Patch(target, postfix: new HarmonyMethod(typeof(Plugin), postfix));
+                    count++;
                 }
-                harmony.Patch(target, postfix: new HarmonyMethod(typeof(Plugin), postfix));
-                Write("OK | hook " + method);
+                Write(count > 0 ? "OK | hook " + method + " (" + count + " versi)" : "ERROR | method " + method + " tidak ketemu");
             }
             catch (Exception e)
             {
@@ -87,6 +97,16 @@ namespace RevengineLogger
         {
             try
             {
+                if (Convert.ToString(__args[1]) == "Sales")
+                {
+                    lock (Sync)
+                    {
+                        salesCount++;
+                        salesSum += Convert.ToInt32(__args[0]);
+                    }
+                    return;
+                }
+                FlushSales();
                 Write("UANG | " + Signed(__args[0]) + " | jenis=" + __args[1] + " | total=" + Gold(__instance));
             }
             catch (Exception e)
@@ -99,13 +119,27 @@ namespace RevengineLogger
         {
             try
             {
-                if (__args[0] != null && __args[0].ToString() == "Gold") return; // AddMoney already logged it
-                Write("MATA UANG | " + __args[0] + " " + Signed(__args[1]) + " | jenis=" + __args[2]);
+                if (__args.Length > 0 && __args[0] != null && __args[0].ToString() == "Gold") return; // AddMoney already logged it
+                Write("MATA UANG | " + string.Join(", ", Array.ConvertAll(__args, a => Convert.ToString(a))));
             }
             catch (Exception e)
             {
                 Write("ERROR | ModifyCurrency: " + e.Message);
             }
+        }
+
+        private static void FlushSales()
+        {
+            int n;
+            long sum;
+            lock (Sync)
+            {
+                n = salesCount;
+                sum = salesSum;
+                salesCount = 0;
+                salesSum = 0;
+            }
+            if (n > 0) Write("UANG | " + (sum > 0 ? "+" : "") + sum + " | jenis=Sales | " + n + " transaksi");
         }
 
         private static string Signed(object value)
