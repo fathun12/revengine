@@ -64,7 +64,16 @@ def run(path: Path, report: Report) -> None:
     if failed:
         summary.append("Gagal: " + " | ".join(failed))
     headline = f"{done} class didekompilasi ke C#" + (f", {len(failed)} gagal" if failed else "")
-    report.sections.append(Section("ILSpy", headline=headline, summary=summary, detail=detail))
+    report.sections.append(
+        Section(
+            "ILSpy",
+            headline=headline,
+            summary=summary,
+            detail=detail,
+            source="ilspycmd; C# lengkap per class di folder ilspy\\ pada folder hasil",
+            limit="hanya maksimal 12 class yang dipilih dari nama berbau trainer; baris dipilih dari kecocokan nama, bukan dari pemahaman logika",
+        )
+    )
 
 
 def _core(lines: list[str]) -> bool:

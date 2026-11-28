@@ -177,4 +177,11 @@ def _build(types: Types) -> Section:
         if total_f
         else "Tidak ada field berbau trainer"
     )
-    return Section("DotNet", headline=headline, summary=summary, detail=detail)
+    return Section(
+        "DotNet",
+        headline=headline,
+        summary=summary,
+        detail=detail,
+        source="tabel metadata .NET (TypeDef, Field, Method), dibaca dengan dnfile",
+        limit="kecocokan nama (hp, gold, dll.) hanya petunjuk; nilai asli di game belum terbukti. Class buatan compiler dibuang",
+    )

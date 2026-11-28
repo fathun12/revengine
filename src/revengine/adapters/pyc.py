@@ -73,6 +73,8 @@ def _content(body: bytes) -> Section:
     return Section(
         "Isi kode",
         headline=f"{len(functions)} fungsi, {len(imports)} import terbaca",
+        source="objek kode hasil marshal; instruksi IMPORT_NAME dan konstanta string",
+        limit="import dinamis (importlib, __import__) tidak terlihat; ini bukan dekompilasi ke kode sumber",
         summary=summary,
         detail=detail,
     )
@@ -93,6 +95,14 @@ def run(path: Path, report: Report) -> None:
             "Isi kode tidak dibaca karena versinya beda dari Python proyek ini. "
             "Untuk dekompilasi, pakai alat seperti pycdc yang sesuai versi"
         )
-    report.sections.append(Section("Header", headline=f"Python {version}", summary=summary))
+    report.sections.append(
+        Section(
+            "Header",
+            headline=f"Python {version}",
+            summary=summary,
+            source="16 byte pertama file .pyc (magic number dan penanda)",
+            limit="versi ditebak dari tabel magic number kami; waktu sumber bisa dipalsukan",
+        )
+    )
     if readable:
         report.sections.append(_content(data[HEADER_SIZE:]))

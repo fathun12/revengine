@@ -89,4 +89,13 @@ def run(path: Path, report: Report) -> None:
 
     counts = ", ".join(f"{len(values)} {name}" for name, values in groups.items())
     headline = f"{total} string menarik ({counts})" if total else "Tidak ada string menarik"
-    report.sections.append(Section("Strings", headline=headline, summary=summary, detail=detail))
+    report.sections.append(
+        Section(
+            "Strings",
+            headline=headline,
+            summary=summary,
+            detail=detail,
+            source="teks ASCII dan UTF-16 (minimal 5 karakter) dari isi file, dikelompokkan dengan regex",
+            limit="string terenkripsi atau dibangun saat berjalan tidak terlihat; sebagian derau disaring, jadi ada yang mungkin ikut terbuang",
+        )
+    )

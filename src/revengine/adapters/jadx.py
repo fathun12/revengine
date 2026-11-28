@@ -124,7 +124,13 @@ def _manifest(root: ET.Element) -> tuple[Section, Section, str]:
         summary.append("allowBackup=true (data aplikasi bisa dicadangkan lewat adb)")
 
     headline = f"{package} v{version_name}" + (" · DEBUGGABLE" if debuggable else "")
-    manifest = Section("Manifest", headline=headline, summary=summary)
+    manifest = Section(
+        "Manifest",
+        headline=headline,
+        summary=summary,
+        source="resources\\AndroidManifest.xml hasil JADX",
+        limit="manifest bisa diubah saat build; komponen exported belum tentu bisa disalahgunakan",
+    )
     return manifest, _permissions(root), package
 
 
@@ -148,7 +154,14 @@ def _permissions(root: ET.Element) -> Section:
     headline = f"{len(short)} izin"
     if sensitive:
         headline += f", {len(sensitive)} sensitif ({', '.join(sensitive[:3])})"
-    return Section("Izin", headline=headline, summary=summary, detail=full)
+    return Section(
+        "Izin",
+        headline=headline,
+        summary=summary,
+        detail=full,
+        source="elemen uses-permission di AndroidManifest.xml",
+        limit="izin yang diminta belum tentu dipakai; daftar sensitif adalah pilihan kami, bukan standar",
+    )
 
 
 def _code(src: Path, package: str, errors: int) -> Section:
@@ -169,6 +182,8 @@ def _code(src: Path, package: str, errors: int) -> Section:
         headline=f"{len(files)} kelas Java didekompilasi",
         summary=summary,
         detail=[f.as_posix() for f in files[:MAX_DETAIL]],
+        source="folder sources\\ hasil JADX",
+        limit="hasil dekompilasi bisa tidak lengkap atau salah; kode yang diacak (obfuscation) sulit dibaca",
     )
 
 
@@ -211,4 +226,11 @@ def _endpoints(out: Path) -> Section:
         headline = f"{len(urls)} URL dan {len(calls)} endpoint Retrofit ditemukan"
     else:
         headline = "Tidak ada URL/endpoint terbaca di kode aplikasi"
-    return Section("Endpoint", headline=headline, summary=summary, detail=[*urls, "", *calls])
+    return Section(
+        "Endpoint",
+        headline=headline,
+        summary=summary,
+        detail=[*urls, "", *calls],
+        source="URL dan anotasi Retrofit dicari dengan regex di kode aplikasi dan strings.xml",
+        limit="pustaka umum dilewati; alamat yang disusun saat berjalan atau dienkripsi tidak terlihat",
+    )

@@ -128,15 +128,21 @@ def summarize(out: Path) -> list[Section]:
             "Ghidra",
             headline=f"Ghidra: {functions} fungsi, {len(hits)} memanggil API mencurigakan",
             summary=overview,
+            source="Ghidra headless, ringkasan di ghidra\\summary.txt",
+            limit="nama FUN_* dibuat otomatis; analisis otomatis Ghidra bisa melewatkan fungsi",
         ),
         Section(
             "Fungsi menarik",
             summary=top or ["Tidak ada fungsi yang memanggil API mencurigakan"],
             detail=pseudocode,
+            source="functions.tsv dan pseudocode.c hasil Ghidra; alamat dan nama fungsi ada di tiap baris",
+            limit="hanya 40 fungsi teratas didekompilasi; pseudocode adalah tebakan dekompiler, bukan kode asli",
         ),
         Section(
             "Daftar fungsi",
             summary=["Daftar lengkap (alamat, nama, ukuran, jumlah pemanggil, API) ada di detail"],
             detail=rows[:MAX_DETAIL],
+            source="ghidra\\functions.tsv (alamat, nama, ukuran, jumlah pemanggil, API)",
+            limit="daftar dipotong di 20000 baris; jumlah pemanggil dihitung otomatis oleh Ghidra",
         ),
     ]

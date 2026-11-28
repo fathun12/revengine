@@ -187,7 +187,13 @@ def _session(log: Log) -> Section:
     headline = f"{len(money)} baris uang, {len(marks)} tanda, {len(hp)} baris HP"
     if failed:
         headline += f"; {failed} pengait gagal"
-    return Section("Sesi", headline=headline, summary=summary)
+    return Section(
+        "Sesi",
+        headline=headline,
+        summary=summary,
+        source="header dan baris OK/ERROR/CATATAN di runtime.log",
+        limit="log terpotong di 5000 baris per sesi; baris yang tidak dikenali hanya dihitung",
+    )
 
 
 def _jumps(log: Log) -> list[tuple[int, int]]:
@@ -266,7 +272,14 @@ def _money_section(log: Log) -> Section | None:
 
     headline = f"{len(money)} baris uang, masuk {_s(total_in)}, keluar {_s(total_out)}"
     detail = [m.raw for m in money] + [f"MATA UANG | {c}" for c in log.currency]
-    return Section("Uang", headline=headline, summary=summary, detail=detail)
+    return Section(
+        "Uang",
+        headline=headline,
+        summary=summary,
+        detail=detail,
+        source="baris UANG dan MATA UANG di runtime.log (hook AddMoney dan ModifyCurrency)",
+        limit="Sales, Tuition, Recycle, dan skor digabung per 5 detik, jadi nilai per transaksi tidak terlihat; perubahan lewat jalur lain tidak tercatat",
+    )
 
 
 def _interval(a: Mark, b: Mark, between: list) -> str:
@@ -313,6 +326,8 @@ def _marks_section(log: Log) -> Section:
     return Section(
         "Tanda",
         headline=f"{len(marks)} tanda, {len(lines)} selang untuk dibandingkan",
+        source="baris TANDA di runtime.log dan semua kejadian di antara dua tanda",
+        limit="selang hanya sebaik waktu penekanan tombol; kejadian di luar target plugin tidak terlihat",
         summary=summary,
         detail=detail,
     )
@@ -338,7 +353,14 @@ def _watch_section(log: Log) -> Section | None:
         summary.append(f"... {len(order) - SHOWN} target lagi ada di detail")
     summary.append("selisih = jumlah angka (argumen pertama untuk method, nilai baru dikurangi lama untuk properti)")
     headline = f"{len(order)} target dipantau, {sum(r[0] for r in rows.values())} kejadian"
-    return Section("Pantauan", headline=headline, summary=summary, detail=[w.raw for w in watch])
+    return Section(
+        "Pantauan",
+        headline=headline,
+        summary=summary,
+        detail=[w.raw for w in watch],
+        source="baris PANTAU di runtime.log (target dari revengine.targets.txt)",
+        limit="hanya target yang diaktifkan; selisih adalah jumlah angka yang tercatat, bukan nilai absolut di game",
+    )
 
 
 def _hp_section(log: Log) -> Section | None:
@@ -361,4 +383,11 @@ def _hp_section(log: Log) -> Section | None:
         )
         summary.append("  paling sering berubah: " + ", ".join(f"id={i} ({n}x)" for i, n in ids.most_common(5)))
     summary.append("id = nomor pengenal objek selama game berjalan, bukan nama karakter/perabot")
-    return Section("HP", headline=f"{len(hp)} perubahan HP tercatat", summary=summary, detail=[h.raw for h in hp])
+    return Section(
+        "HP",
+        headline=f"{len(hp)} perubahan HP tercatat",
+        summary=summary,
+        detail=[h.raw for h in hp],
+        source="baris HP di runtime.log",
+        limit="id adalah nomor sementara selama game berjalan; pengisian awal dilewati dan ada batas 150 baris per jenis",
+    )

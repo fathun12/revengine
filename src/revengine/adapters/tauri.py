@@ -142,4 +142,13 @@ def run(path: Path, report: Report) -> None:
 
     detail = [f"{len(c):>9,} {n}" for n, c in assets.items()][:MAX_DETAIL]
     headline = f"Tauri: {len(assets)} berkas web tertanam ({len(pages)} halaman, {len(commands)} perintah invoke)"
-    report.sections.append(Section("Tauri", headline=headline, summary=summary, detail=detail))
+    report.sections.append(
+        Section(
+            "Tauri",
+            headline=headline,
+            summary=summary,
+            detail=detail,
+            source="rekaman aset (alamat nama, panjang, alamat isi, panjang) di bagian data .exe; isi dibuka dengan Brotli",
+            limit="hanya aset yang formatnya cocok dengan pola ini; perintah invoke dicari dengan regex, jadi yang dibangun dinamis tidak terlihat",
+        )
+    )

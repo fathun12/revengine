@@ -106,7 +106,13 @@ def _header(is64: bool, order: str, kind: int, machine: int, entry: int, section
     if sections == 0:
         headline = "Tidak ada tabel bagian (kemungkinan di-strip atau dipack)"
         summary.append("Tanpa tabel bagian, import dan export tidak terbaca")
-    return Section("Header", headline=headline, summary=summary)
+    return Section(
+        "Header",
+        headline=headline,
+        summary=summary,
+        source="header ELF, dibaca langsung dari byte file",
+        limit="tanpa tabel bagian (di-strip), bagian lain tidak bisa dibaca",
+    )
 
 
 def _sections(data: bytes, rows: list[tuple], names: list[str]) -> Section | None:
@@ -137,7 +143,14 @@ def _sections(data: bytes, rows: list[tuple], names: list[str]) -> Section | Non
     if writable_exec:
         summary.append("Bagian yang bisa ditulis sekaligus dijalankan (W+X): " + ", ".join(writable_exec))
     headline = f"{high} bagian file berentropi tinggi (kemungkinan terkompres/dipack)" if high else ""
-    return Section("Bagian file", headline=headline, summary=summary, detail=lines)
+    return Section(
+        "Bagian file",
+        headline=headline,
+        summary=summary,
+        detail=lines,
+        source="tabel bagian ELF; entropi dihitung dari isi tiap bagian",
+        limit="entropi tinggi hanya petunjuk, bukan bukti file dipack",
+    )
 
 
 def _imports(names: list[str]) -> Section | None:
@@ -155,7 +168,14 @@ def _imports(names: list[str]) -> Section | None:
         headline = f"{len(hits)} import perlu diperhatikan ({', '.join(hits[:3])}{extra})"
     else:
         headline = "Tidak ada import yang mencolok"
-    return Section("Import", headline=headline, summary=summary, detail=names)
+    return Section(
+        "Import",
+        headline=headline,
+        summary=summary,
+        detail=names,
+        source="tabel simbol dinamis (.dynsym), simbol tak terdefinisi",
+        limit="hanya fungsi yang bisa dipanggil, bukan yang pasti dipakai; kategori berdasar nama",
+    )
 
 
 def _exports(names: list[str]) -> Section | None:
@@ -170,4 +190,11 @@ def _exports(names: list[str]) -> Section | None:
     if any(n.startswith("il2cpp_") for n in names):
         summary.append("Unity IL2CPP terdeteksi: nama class/method game ada di global-metadata.dat, Il2CppDumper cocok dipakai")
     headline = f"{len(jni)} fungsi JNI diekspor" if jni else ""
-    return Section("Export", headline=headline, summary=summary, detail=names)
+    return Section(
+        "Export",
+        headline=headline,
+        summary=summary,
+        detail=names,
+        source="tabel simbol dinamis (.dynsym), simbol terdefinisi",
+        limit="nama export tidak menjelaskan isinya; deteksi JNI dan IL2CPP hanya dari awalan nama",
+    )
