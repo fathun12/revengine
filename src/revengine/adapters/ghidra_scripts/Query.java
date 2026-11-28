@@ -74,7 +74,7 @@ public class Query extends GhidraScript {
         return value == null ? "" : value;
     }
 
-    private Address parseAddress(String text) {
+    private Address resolveAddress(String text) {
         try {
             String t = text.startsWith("0x") || text.startsWith("0X") ? text.substring(2) : text;
             return currentProgram.getAddressFactory().getAddress(t);
@@ -102,7 +102,7 @@ public class Query extends GhidraScript {
         if (ignoreCase != null) {
             return ignoreCase;
         }
-        Address a = parseAddress(text);
+        Address a = resolveAddress(text);
         return a == null ? null : getFunctionContaining(a);
     }
 
@@ -159,7 +159,7 @@ public class Query extends GhidraScript {
             it = currentProgram.getListing().getInstructions(f.getBody(), true);
             limit = MAX_INSTRUCTIONS;
         } else {
-            Address a = parseAddress(arg);
+            Address a = resolveAddress(arg);
             if (a == null) {
                 out.add("Tidak ketemu: '" + arg + "'. Beri nama fungsi atau alamat (contoh 0x401000).");
                 return;
@@ -243,7 +243,7 @@ public class Query extends GhidraScript {
         String key = filter.toLowerCase();
         int matched = 0;
         List<String> rows = new ArrayList<>();
-        for (Data d : DefinedDataIterator.definedStrings(currentProgram)) {
+        for (Data d : currentProgram.getListing().getDefinedData(true)) { if (!d.hasStringValue()) continue;
             Object value = d.getValue();
             String s = value == null ? "" : value.toString();
             if (!key.isEmpty() && !s.toLowerCase().contains(key)) {
