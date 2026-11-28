@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -8,7 +9,7 @@ using UnityEngine;
 
 namespace RevengineLogger
 {
-    [BepInPlugin("revengine.logger", "Revengine Logger", "0.1.0")]
+    [BepInPlugin("revengine.logger", "Revengine Logger", "0.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         private const int MarkKey = 0x4D; // M, used together with Ctrl + Shift
@@ -17,6 +18,7 @@ namespace RevengineLogger
         private static int salesCount;
         private static long salesSum;
         private const int MaxLines = 5000;
+        private const int HpLimit = 150;
         private const BindingFlags All = BindingFlags.Instance | BindingFlags.Static
             | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy;
         private static readonly object Sync = new object();
@@ -24,8 +26,13 @@ namespace RevengineLogger
         private static int lines;
         private static int marks;
         private static Type schoolType;
+        private const BindingFlags Declared = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        private static readonly System.Collections.Generic.Dictionary<string, int> hpLines = new System.Collections.Generic.Dictionary<string, int>();
+        private static PropertyInfo characterHp, characterMaxHp, furnitureHp, furnitureMaxHp;
+        private static bool hpErrorShown;
         private static PropertyInfo moneyProp;
         private bool wasDown;
+        private float lastFlush;
 
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
@@ -35,7 +42,7 @@ namespace RevengineLogger
             var dir = Path.Combine(Paths.BepInExRootPath, "revengine");
             Directory.CreateDirectory(dir);
             logPath = Path.Combine(dir, "runtime.log");
-            File.WriteAllText(logPath, "# revengine runtime log " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine);
+            File.WriteAllText(logPath, "# revengine runtime log " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + Environment.NewLine);
             try
             {
                 var harmony = new Harmony("revengine.logger");
@@ -48,6 +55,8 @@ namespace RevengineLogger
                 moneyProp = schoolType.GetProperty("money");
                 Hook(harmony, "AddMoney", nameof(AfterAddMoney));
                 Hook(harmony, "ModifyCurrency", nameof(AfterModifyCurrency));
+                if (Config.Bind("Catat", "HP", true, "Catat perubahan HP karakter dan perabot (true/false)").Value)
+                    HookHp(harmony);
             }
             catch (Exception e)
             {
@@ -62,6 +71,11 @@ namespace RevengineLogger
 
         private void Update()
         {
+            if (Time.realtimeSinceStartup - lastFlush > 5f)
+            {
+                lastFlush = Time.realtimeSinceStartup;
+                FlushSales();
+            }
             var down = Held(MarkKey) && Held(KeyCtrl) && Held(KeyShift);
             if (down && !wasDown && Application.isFocused)
             {
@@ -142,6 +156,97 @@ namespace RevengineLogger
             if (n > 0) Write("UANG | " + (sum > 0 ? "+" : "") + sum + " | jenis=Sales | " + n + " transaksi");
         }
 
+        private static void HookHp(Harmony harmony)
+        {
+            HookHpSetter(harmony, "Lanka.CharacterSystem.CharacterEntity", nameof(BeforeCharacterHp), out characterHp, out characterMaxHp);
+            HookHpSetter(harmony, "ProjectSchoolNs.WorldNs.FurnitureInstance", nameof(BeforeFurnitureHp), out furnitureHp, out furnitureMaxHp);
+        }
+
+        private static void HookHpSetter(Harmony harmony, string typeName, string prefix, out PropertyInfo hp, out PropertyInfo max)
+        {
+            hp = null;
+            max = null;
+            try
+            {
+                var type = Type.GetType(typeName + ", Assembly-CSharp");
+                if (type == null)
+                {
+                    Write("ERROR | class " + typeName + " tidak ketemu");
+                    return;
+                }
+                hp = type.GetProperty("HP", Declared);
+                max = type.GetProperty("MaxHP", Declared);
+                var setter = hp == null ? null : hp.GetSetMethod(true);
+                if (setter == null)
+                {
+                    Write("ERROR | setter HP di " + typeName + " tidak ketemu");
+                    return;
+                }
+                harmony.Patch(setter, prefix: new HarmonyMethod(typeof(Plugin), prefix));
+                Write("OK | hook HP " + typeName);
+            }
+            catch (Exception e)
+            {
+                Write("ERROR | hook HP " + typeName + ": " + e.Message);
+            }
+        }
+
+        public static void BeforeCharacterHp(object __instance, float __0)
+        {
+            LogHp("karakter", __instance, __0, characterHp, characterMaxHp);
+        }
+
+        public static void BeforeFurnitureHp(object __instance, float __0)
+        {
+            LogHp("perabot", __instance, __0, furnitureHp, furnitureMaxHp);
+        }
+
+        private static void LogHp(string kind, object instance, float value, PropertyInfo hp, PropertyInfo max)
+        {
+            try
+            {
+                if (hp == null || instance == null) return;
+                var old = Convert.ToSingle(hp.GetValue(instance, null));
+                if (Math.Abs(old - value) < 0.001f) return;
+                lock (Sync)
+                {
+                    int n;
+                    hpLines.TryGetValue(kind, out n);
+                    hpLines[kind] = n + 1;
+                    if (n > HpLimit) return;
+                    if (n == HpLimit)
+                    {
+                        Write("CATATAN | HP " + kind + ": batas " + HpLimit + " baris tercapai, sisanya diabaikan");
+                        return;
+                    }
+                }
+                var maxText = "?";
+                try
+                {
+                    if (max != null) maxText = Num(Convert.ToSingle(max.GetValue(instance, null)));
+                }
+                catch (Exception)
+                {
+                }
+                var id = System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(instance);
+                Write("HP | " + kind + " | id=" + id + " | " + Num(old) + " -> " + Num(value)
+                    + " (" + (value - old > 0 ? "+" : "") + Num(value - old) + ") | max=" + maxText);
+            }
+            catch (Exception e)
+            {
+                if (!hpErrorShown)
+                {
+                    hpErrorShown = true;
+                    Write("ERROR | HP " + kind + ": " + e.Message);
+                }
+            }
+        }
+
+        private static string Num(float value)
+        {
+            return value.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
         private static string Signed(object value)
         {
             var n = Convert.ToInt32(value);
@@ -170,7 +275,7 @@ namespace RevengineLogger
             {
                 if (logPath == null || lines >= MaxLines) return;
                 lines++;
-                File.AppendAllText(logPath, DateTime.Now.ToString("HH:mm:ss") + " | " + text + Environment.NewLine);
+                File.AppendAllText(logPath, DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " | " + text + Environment.NewLine);
             }
         }
     }

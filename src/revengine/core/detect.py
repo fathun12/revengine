@@ -18,6 +18,7 @@ class Kind(Enum):
     JAR = "Java Archive (.jar)"
     PYC = "Python terkompilasi (.pyc)"
     ASAR = "Arsip aplikasi Electron (.asar)"
+    RUNTIME_LOG = "Catatan runtime revengine (runtime.log)"
     ZIP = "Arsip ZIP biasa"
     UNKNOWN = "Tidak dikenali"
 
@@ -35,6 +36,8 @@ def detect(path: str | Path) -> Kind:
         return kind
     if head.startswith(b"dex\n"):
         return Kind.DEX
+    if head.lstrip(b"\xef\xbb\xbf").startswith(b"# revengine runtime log"):
+        return Kind.RUNTIME_LOG
     if head[:4] == b"\x04\x00\x00\x00" and head[16:17] == b"{":
         return Kind.ASAR
     if head.startswith((b"PK\x03\x04", b"PK\x05\x06")):

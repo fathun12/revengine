@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+from datetime import datetime
 from pathlib import Path
 
 import questionary
@@ -13,12 +15,15 @@ from rich.panel import Panel
 from rich.table import Table
 
 from revengine import __version__
+from revengine.core.config import WORKSPACE
 from revengine.core.detect import detect
 from revengine.core.pipeline import analyze, save
 from revengine.core.registry import DEEP
 from revengine.core.report import Report
 
 console = Console()
+
+GAME_LOG = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Let's School\BepInEx\revengine\runtime.log")
 
 
 def _pick_file() -> Path | None:
@@ -90,6 +95,22 @@ def _run_quick(path: Path, deep: bool = False) -> str:
             return choice or "quit"
 
 
+def _run_runtime() -> str:
+    """Copy the game's runtime.log into the workspace (the game overwrites it), then analyze the copy."""
+    if GAME_LOG.is_file():
+        source = GAME_LOG
+    else:
+        console.print(f"[yellow]Catatan tidak ada di lokasi biasa:[/yellow] {GAME_LOG}")
+        source = _pick_file()
+        if source is None:
+            return "other"
+    folder = WORKSPACE / "runtime-logs"
+    folder.mkdir(parents=True, exist_ok=True)
+    copy = folder / f"runtime-{datetime.now():%Y%m%d-%H%M%S}.log"
+    shutil.copy2(source, copy)
+    return _run_quick(copy)
+
+
 def main() -> None:
     console.print(
         Panel(f"[bold]revengine[/bold] v{__version__}\nMesin bongkar file otomatis", expand=False)
@@ -98,6 +119,20 @@ def main() -> None:
 
     while True:
         if report is None:
+            start = questionary.select(
+                "Mulai dari mana?",
+                choices=[
+                    questionary.Choice("Analisis file", "file"),
+                    questionary.Choice("Baca catatan runtime (RevengineLogger)", "runtime"),
+                    questionary.Choice("Keluar", "quit"),
+                ],
+            ).ask()
+            if start in (None, "quit"):
+                break
+            if start == "runtime":
+                if _run_runtime() == "quit":
+                    break
+                continue
             target = _pick_file()
             if target is None:
                 if not questionary.confirm("Coba lagi?", default=True).ask():
