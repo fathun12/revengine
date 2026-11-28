@@ -120,6 +120,9 @@ def run(path: Path, report: Report) -> None:
             if host and "." in host.group(1) and host.group(1).lower() not in NOISE_HOSTS:
                 urls[url.rstrip(".,;")[:100]] = None
 
+    contract = _contract(assets)
+    if contract:
+        report.sections.append(contract)
     pages = [n for n in assets if n.lower().endswith(".html")]
     kinds = Counter(PurePosixPath(n).suffix.lower().lstrip(".") or "(tanpa)" for n in assets)
     total = sum(len(c) for c in assets.values())
@@ -151,4 +154,40 @@ def run(path: Path, report: Report) -> None:
             source="rekaman aset (alamat nama, panjang, alamat isi, panjang) di bagian data .exe; isi dibuka dengan Brotli",
             limit="hanya aset yang formatnya cocok dengan pola ini; perintah invoke dicari dengan regex, jadi yang dibangun dinamis tidak terlihat",
         )
+    )
+
+
+CALL = re.compile(r"invoke\(\s*[\"']([\w:|/-]+)[\"']\s*(?:,\s*\{([^}]*)\})?")
+ARG_KEYS = re.compile(r"(?:^|,)\s*(\w+)\s*(?=:|,|$)")
+
+
+def _contract(assets: dict[str, bytes]) -> Section | None:
+    """Per invoke command: arguments sent, whether data comes back, and which files call it."""
+    found: dict[str, dict] = {}
+    for name, content in assets.items():
+        if PurePosixPath(name).suffix.lower() not in TEXT:
+            continue
+        text = content.decode("utf-8", "ignore")
+        for m in CALL.finditer(text):
+            before = text[max(0, m.start() - 30) : m.start()]
+            after = text[m.end() : m.end() + 30]
+            row = found.setdefault(m.group(1), {"args": set(), "files": set(), "calls": 0, "returns": False})
+            row["calls"] += 1
+            row["files"].add(PurePosixPath(name).name)
+            row["args"].update(ARG_KEYS.findall(m.group(2) or ""))
+            if re.search(r"(await\s+|=\s*|\?\s*)$", before) or re.match(r"\s*\)\s*\.then", after):
+                row["returns"] = True
+    if not found:
+        return None
+    summary = []
+    for cmd, row in sorted(found.items()):
+        args = ", ".join(sorted(row["args"])) or "tanpa argumen"
+        back = "hasilnya dipakai" if row["returns"] else "hasilnya tidak dipakai"
+        summary.append(f"{cmd}({args}): {back}; {row['calls']}x dari {', '.join(sorted(row['files']))}")
+    return Section(
+        "Kontrak perintah",
+        headline=f"{len(found)} perintah invoke: argumen yang dikirim dan apakah ada data kembali",
+        summary=summary,
+        source="panggilan invoke(...) di berkas JS/HTML yang diekstrak dari .exe",
+        limit="dibaca dengan regex: argumen yang dibangun dinamis atau tipe datanya tidak terlihat; isi balasan dari sisi Rust harus dilihat di cara JS memakainya",
     )

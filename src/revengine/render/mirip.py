@@ -7,7 +7,7 @@ from pathlib import Path
 from revengine.core.report import Report
 
 MAP_SECTIONS = (
-    "Electron", "Tauri", "DotNet", "ILSpy", "Manifest", "Kode", "Endpoint",
+    "Electron", "Tauri", "Kontrak perintah", "DotNet", "ILSpy", "Manifest", "Kode", "Endpoint",
     "Ghidra", "Peta panggilan", "Petunjuk fungsi", "Penangan perintah", "Fungsi menarik",
 )
 FOLDERS = {
