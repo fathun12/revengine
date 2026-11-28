@@ -131,7 +131,7 @@ def run(path: Path, report: Report) -> None:
     ]
     if commands:
         summary.append(
-            f"Perintah Rust yang dipanggil dari tampilan, invoke ({len(commands)}): " + ", ".join(list(commands)[:15])
+            f"Perintah Rust yang dipanggil dari tampilan, invoke ({len(commands)}): " + ", ".join(list(commands))
         )
     if global_api:
         summary.append("Tampilan memakai window.__TAURI__ (withGlobalTauri aktif)")

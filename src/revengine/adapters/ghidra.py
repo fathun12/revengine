@@ -88,7 +88,7 @@ def run(path: Path, report: Report) -> None:
     if not (out / "summary.txt").is_file():
         raise RuntimeError("Ghidra tidak menghasilkan hasil. Akhir log: " + log[-500:].strip())
     (out / "project.txt").write_text(str(scratch / "proj"), encoding="utf-8")
-    report.sections += summarize(out)
+    report.sections += summarize(out, _commands(report))
 
 
 def _read_summary(file: Path) -> dict[str, str]:
@@ -106,8 +106,8 @@ def _interesting(rows: list[str]) -> list[tuple[str, str, str, str]]:
     return found
 
 
-def summarize(out: Path) -> list[Section]:
-    return _base(out) + _callmap(out)
+def summarize(out: Path, commands: list[str] | None = None) -> list[Section]:
+    return _base(out) + _callmap(out) + _handlers(out, commands or [])
 
 
 def _base(out: Path) -> list[Section]:
@@ -164,7 +164,7 @@ def _callmap(out: Path) -> list[Section]:
     rows: dict[str, tuple[str, list[str], list[str]]] = {}
     for line in file.read_text(encoding="utf-8").splitlines()[1:]:
         cols = line.split("\t") + ["", "", ""]
-        rows[cols[0]] = (cols[1], [c for c in cols[2].split("|") if c], [s for s in cols[3].split(";;") if s])
+        rows[cols[0]] = (cols[1], [c for c in cols[2].split("|") if c], [s for s in cols[3].split(";;") if s and ".cargo" not in s])
     entry = _read_summary(out / "summary.txt").get("entry", "")
 
     tree: list[str] = []
@@ -185,7 +185,9 @@ def _callmap(out: Path) -> list[Section]:
             elif len(tree) < TREE_LINES:
                 tree.append("  " * (depth + 1) + f"{cname} (API atau di luar program)")
 
-    walk(entry, 0)
+    named = [a for a, r in rows.items() if r[0] in ROOTS]
+    for start in named or [entry]:
+        walk(start, 0)
     if not tree:
         tree = ["Entry point tidak ditemukan di daftar fungsi"]
 
@@ -211,4 +213,45 @@ def _callmap(out: Path) -> list[Section]:
             source="callmap.tsv: string yang dirujuk instruksi di dalam tiap fungsi",
             limit="string hanya petunjuk tujuan fungsi, bukan bukti; maksimal 5 string per fungsi",
         ),
+    ]
+
+
+ROOTS = {"entry", "main", "WinMain", "wWinMain", "mainCRTStartup", "WinMainCRTStartup"}
+
+
+def _commands(report: Report) -> list[str]:
+    """Tauri invoke command names found by the Tauri adapter (empty if none)."""
+    for section in report.sections:
+        if section.name == "Tauri":
+            for line in section.summary:
+                if line.startswith("Perintah Rust"):
+                    return [c.strip() for c in line.rpartition("): ")[2].split(",") if c.strip()]
+    return []
+
+
+def _handlers(out: Path, commands: list[str]) -> list[Section]:
+    """Find the function that uses each command name as a string: that is the code of that feature."""
+    file = out / "callmap.tsv"
+    if not commands or not file.is_file():
+        return []
+    found: dict[str, list[str]] = {}
+    for line in file.read_text(encoding="utf-8").splitlines()[1:]:
+        cols = line.split("\t") + ["", "", ""]
+        for text in cols[3].split(";;"):
+            for cmd in commands:
+                if text.startswith(cmd) and (len(text) == len(cmd) or not (text[len(cmd)].isalnum() or text[len(cmd)] == "_")):
+                    found.setdefault(cmd, []).append(f"{cols[0]} {cols[1]}")
+    summary = [f"{cmd} -> {', '.join(found[cmd][:3])}" for cmd in commands if cmd in found]
+    missing = [cmd for cmd in commands if cmd not in found]
+    if missing:
+        summary.append("Belum ketemu fungsinya: " + ", ".join(missing))
+        summary.append("Nama perintah ini tidak berdiri sendiri di program, jadi cari lewat menu 'Tanya fungsi' (Cari string)")
+    return [
+        Section(
+            "Penangan perintah",
+            headline=f"{len(found)} dari {len(commands)} perintah aplikasi ketemu fungsinya",
+            summary=summary,
+            source="callmap.tsv: fungsi yang memakai nama perintah invoke sebagai string",
+            limit="fungsi yang memakai nama perintah belum tentu isi fitur itu sendiri; bisa fungsi pendaftar. Cek dengan kode C-nya",
+        )
     ]

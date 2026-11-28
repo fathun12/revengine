@@ -8,7 +8,7 @@ from revengine.core.report import Report
 
 MAP_SECTIONS = (
     "Electron", "Tauri", "DotNet", "ILSpy", "Manifest", "Kode", "Endpoint",
-    "Ghidra", "Peta panggilan", "Petunjuk fungsi", "Fungsi menarik",
+    "Ghidra", "Peta panggilan", "Petunjuk fungsi", "Penangan perintah", "Fungsi menarik",
 )
 FOLDERS = {
     "Electron": "electron\\app (kode HTML/JS asli)",
