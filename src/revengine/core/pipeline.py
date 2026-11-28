@@ -8,7 +8,7 @@ from revengine.core.config import WORKSPACE
 from revengine.core.detect import detect
 from revengine.core.registry import plan_for
 from revengine.core.report import Report, Section
-from revengine.render import json_out, markdown, prompt
+from revengine.render import json_out, markdown, mirip, prompt
 
 NATIVE_ONLY = {"ghidra"}  # native decompiler: pointless on .NET assemblies
 
@@ -46,6 +46,9 @@ def save(report: Report) -> Path:
     (folder / "report.md").write_text(md, encoding="utf-8")
     (folder / "report.json").write_text(json_out.render(report), encoding="utf-8")
     (folder / "prompt.txt").write_text(prompt.render(md), encoding="utf-8")
+    copy_prompt = mirip.render(report)
+    if copy_prompt:
+        (folder / "prompt-mirip.txt").write_text(copy_prompt, encoding="utf-8")
     for section in report.sections:
         if section.detail:
             (folder / "detail" / f"{section.slug}.txt").write_text("\n".join(section.detail), encoding="utf-8")
