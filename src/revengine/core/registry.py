@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from revengine.adapters import elf, ghidra, jadx, pe, pyc, strings
+from revengine.adapters import electron, elf, ghidra, jadx, pe, pyc, strings, tauri
 from revengine.core.detect import Kind
 
 PLAN: dict[Kind, list[ModuleType]] = {
-    Kind.PE_EXE: [pe, strings],
+    Kind.PE_EXE: [pe, tauri, electron, strings],
+    Kind.ASAR: [electron],
     Kind.PE_DLL: [pe, strings],
     Kind.APK: [jadx],
     Kind.ELF: [elf, strings],

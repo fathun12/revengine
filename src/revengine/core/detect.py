@@ -17,6 +17,7 @@ class Kind(Enum):
     DEX = "Kode Android (.dex)"
     JAR = "Java Archive (.jar)"
     PYC = "Python terkompilasi (.pyc)"
+    ASAR = "Arsip aplikasi Electron (.asar)"
     ZIP = "Arsip ZIP biasa"
     UNKNOWN = "Tidak dikenali"
 
@@ -34,6 +35,8 @@ def detect(path: str | Path) -> Kind:
         return kind
     if head.startswith(b"dex\n"):
         return Kind.DEX
+    if head[:4] == b"\x04\x00\x00\x00" and head[16:17] == b"{":
+        return Kind.ASAR
     if head.startswith((b"PK\x03\x04", b"PK\x05\x06")):
         return _zip(path)
     if path.suffix.lower() == ".pyc" and head[2:4] == b"\r\n":
