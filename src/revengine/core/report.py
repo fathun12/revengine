@@ -1,0 +1,56 @@
+"""Uniform report model. Every analyzer fills Sections; renderers read them."""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from revengine.core.detect import Kind
+
+
+@dataclass
+class Section:
+    name: str
+    summary: list[str] = field(default_factory=list)  # Level 1: short, goes in the main report
+    detail: list[str] = field(default_factory=list)  # Level 2: saved separately, asked on demand
+
+
+@dataclass
+class Report:
+    file: str
+    kind: Kind
+    size: int
+    sha256: str
+    sections: list[Section] = field(default_factory=list)
+
+    @classmethod
+    def for_file(cls, path: str | Path, kind: Kind) -> Report:
+        path = Path(path)
+        digest = hashlib.sha256()
+        with path.open("rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return cls(
+            file=path.name,
+            kind=kind,
+            size=path.stat().st_size,
+            sha256=digest.hexdigest(),
+        )
+
+    def to_dict(self, with_detail: bool = False) -> dict:
+        return {
+            "file": self.file,
+            "kind": self.kind.name,
+            "label": self.kind.value,
+            "size": self.size,
+            "sha256": self.sha256,
+            "sections": [
+                {
+                    "name": s.name,
+                    "summary": s.summary,
+                    **({"detail": s.detail} if with_detail else {}),
+                }
+                for s in self.sections
+            ],
+        }

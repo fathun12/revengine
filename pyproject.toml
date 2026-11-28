@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "revengine"
+dynamic = ["version"]
+description = "Automated binary analysis engine with CLI and MCP front-ends"
+requires-python = ">=3.10"
+dependencies = ["rich", "questionary", "pefile", "mcp"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+revengine = "revengine.cli.menu:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "revengine.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
