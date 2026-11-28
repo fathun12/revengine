@@ -18,6 +18,7 @@ SCRIPT = "ExportAnalysis.java"
 ANALYSIS_TIMEOUT = 900  # seconds Ghidra may spend on auto-analysis
 TIMEOUT = 1800  # seconds before the whole process is killed
 MAX_DETAIL = 20000
+MAX_BYTES = 60 * 1024 * 1024  # bigger files would take hours in Ghidra
 PLAIN_PATH = re.compile(r"[\w.:\\/-]+", re.ASCII)
 
 
@@ -56,6 +57,8 @@ def _run_killing_children(command: list[str], env: dict[str, str], timeout: int 
 
 def run(path: Path, report: Report) -> None:
     launcher, jdk = _tools()
+    if path.stat().st_size > MAX_BYTES:
+        raise RuntimeError(f"File {path.stat().st_size / 1024 / 1024:.0f} MB terlalu besar untuk Ghidra (batas 60 MB). Pakai data game dan analisis cepat.")
     out = (report.workdir or path.parent) / "ghidra"
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.txt").unlink(missing_ok=True)  # never reuse a stale result
