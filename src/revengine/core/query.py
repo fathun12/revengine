@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from pathlib import Path
 
 from revengine.adapters.ghidra import SCRIPT_DIR, _run_killing_children, _tools
 from revengine.core.config import WORKSPACE
 
 SCRIPT = "Query.java"
+QUERY_TIMEOUT = 240  # seconds before a stuck question is stopped
 
 # command -> (menu label, what to type)
 COMMANDS: dict[str, tuple[str, str]] = {
@@ -57,9 +59,15 @@ def ask(report_id: str, command: str, arg: str = "") -> str:
         "REVENGINE_ARG": arg.strip(),
         "REVENGINE_ANSWER": str(answer),
     }
-    log = _run_killing_children(command_line, env)
+    try:
+        log = _run_killing_children(command_line, env, timeout=QUERY_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"Ghidra tidak menjawab dalam {QUERY_TIMEOUT} detik dan dihentikan.") from None
+    (folder / "ghidra" / "query.log").write_text(log, encoding="utf-8")
     if not answer.is_file():
-        raise RuntimeError("Ghidra tidak memberi jawaban. Akhir log: " + log[-500:].strip())
+        keys = ("ERROR", "Exception", "Caused by", "error:")
+        errors = [line for line in log.splitlines() if any(k in line for k in keys)]
+        raise RuntimeError("Ghidra tidak memberi jawaban. Baris error pertama:\n" + "\n".join(errors[:12]) + "\n(log lengkap: ghidra\\query.log)")
 
     meta = json.loads((folder / "report.json").read_text(encoding="utf-8"))
     head = f"# sumber: {meta['file']} (sha256 {meta['sha256'][:12]}), Ghidra, perintah: {command} {arg.strip()}".rstrip()

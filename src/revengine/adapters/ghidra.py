@@ -41,13 +41,13 @@ def _plain_input(path: Path, scratch: Path) -> Path:
     return copy
 
 
-def _run_killing_children(command: list[str], env: dict[str, str]) -> str:
+def _run_killing_children(command: list[str], env: dict[str, str], timeout: int = TIMEOUT) -> str:
     """Run a command; on timeout or Ctrl+C also kill the Java process that the .bat started."""
     proc = subprocess.Popen(
         command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
     )
     try:
-        log, _ = proc.communicate(timeout=TIMEOUT)
+        log, _ = proc.communicate(timeout=timeout)
     except BaseException:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
         raise
