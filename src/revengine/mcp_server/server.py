@@ -66,6 +66,32 @@ def get_section(report_id: str, section: str, start: int = 0, max_lines: int = 2
 
 
 @mcp.tool()
+def search_report(report_id: str, text: str, max_results: int = 50) -> str:
+    """Find a word or phrase (case-insensitive) in one saved report and all its detail sections.
+
+    Each hit is shown as section:line_number: text. Use get_section with that
+    section and start=line_number-1 to read the surrounding lines.
+    """
+    folder = _report_dir(report_id)
+    needle = text.strip().lower()
+    if not needle:
+        raise ValueError("text is empty")
+    files = {"report": folder / "report.md", **_details(folder)}
+    rows: list[str] = []
+    total = 0
+    for name, file in files.items():
+        for number, line in enumerate(file.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if needle in line.lower():
+                total += 1
+                if len(rows) < max(max_results, 1):
+                    rows.append(f"{name}:{number}: {line[:200]}")
+    head = f"{total} match for '{text}' in {report_id}"
+    if total > len(rows):
+        head += f" (showing first {len(rows)})"
+    return head + "\n" + "\n".join(rows)
+
+
+@mcp.tool()
 def list_reports() -> list[dict]:
     """List saved reports with their report_id, file name, type, and detail sections."""
     rows = []
