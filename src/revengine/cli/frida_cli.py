@@ -1,0 +1,60 @@
+"""Frida tools: list processes, list modules, trace one function. Observation only, nothing is changed.
+
+Usage:
+  python -m revengine.cli.frida_cli proses [filter]
+  python -m revengine.cli.frida_cli modul <process name or pid> [seconds]
+  python -m revengine.cli.frida_cli jejak <process> <module> <export name or 0xOFFSET> [seconds]
+"""
+
+from __future__ import annotations
+
+import sys
+
+from revengine.core import frida_run
+from revengine.core.pipeline import save
+
+WARNING = (
+    "Frida menyuntik agen kecil ke proses ini. Agen hanya mengamati dan tidak mengubah apa pun,\n"
+    "tapi anti-cheat bisa menganggapnya serangan. Pakai hanya pada game single-player atau offline."
+)
+
+
+def _seconds(args: list[str], index: int) -> int:
+    if len(args) <= index:
+        return 5
+    if not args[index].isdigit():
+        raise ValueError("Jumlah detik harus berupa angka")
+    return int(args[index])
+
+
+def _run(process: str, js: str, label: str, seconds: int) -> None:
+    print(WARNING)
+    if input("Proses ini single-player atau offline, tanpa anti-cheat? (y/N) ").strip().lower() != "y":
+        print("Tidak ada yang dilakukan.")
+        return
+    report = frida_run.capture(process, js, label, seconds)
+    folder = save(report)
+    for section in report.sections:
+        print(f"== {section.name}")
+        print("\n".join(section.summary[:25]))
+    print(f"Hasil: {folder}")
+
+
+def main() -> None:
+    sys.stdout.reconfigure(errors="replace")
+    args = sys.argv[1:]
+    try:
+        if args[:1] == ["proses"]:
+            print("\n".join(frida_run.list_processes(args[1] if len(args) > 1 else "")))
+        elif args[:1] == ["modul"] and len(args) in (2, 3):
+            _run(args[1], frida_run.script_for("modules"), "modules", _seconds(args, 2))
+        elif args[:1] == ["jejak"] and len(args) in (4, 5):
+            _run(args[1], frida_run.script_for("trace", args[2], args[3]), f"trace {args[2]} {args[3]}", _seconds(args, 4))
+        else:
+            print(__doc__)
+    except ValueError as exc:
+        print(exc)
+
+
+if __name__ == "__main__":
+    main()

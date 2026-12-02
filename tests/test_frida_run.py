@@ -1,0 +1,102 @@
+import sys
+import types
+
+import pytest
+
+from revengine.core import frida_run
+
+
+class FakeScript:
+    def __init__(self, feed):
+        self.feed, self.handler, self.unloaded = feed, None, False
+
+    def on(self, event, handler):
+        self.handler = handler
+
+    def load(self):
+        for message in self.feed:
+            self.handler(message, None)
+
+    def unload(self):
+        self.unloaded = True
+
+
+class FakeSession:
+    def __init__(self, script):
+        self.script, self.detached = script, False
+
+    def on(self, event, handler):
+        pass
+
+    def create_script(self, source):
+        return self.script
+
+    def detach(self):
+        self.detached = True
+
+
+class FakeDevice:
+    def __init__(self, session):
+        self.session = session
+
+    def enumerate_processes(self):
+        return [types.SimpleNamespace(pid=7, name="Game.exe"), types.SimpleNamespace(pid=9, name="Other.exe")]
+
+    def attach(self, pid):
+        assert pid == 7
+        return self.session
+
+
+def _fake_frida(monkeypatch, feed):
+    script = FakeScript(feed)
+    session = FakeSession(script)
+    module = types.SimpleNamespace(__version__="0.0-test", get_local_device=lambda: FakeDevice(session))
+    monkeypatch.setitem(sys.modules, "frida", module)
+    return script, session
+
+
+def _call(ret):
+    return {"type": "send", "payload": {"kind": "call", "args": ["0x1"], "ret": ret}}
+
+
+def test_script_for():
+    assert "Process.enumerateModules" in frida_run.script_for("modules")
+    js = frida_run.script_for("trace", "Game.dll", "0x1A2B0")
+    assert "const symbol = null;" in js and "base.add(107184)" in js
+    assert 'const symbol = "GetHp";' in frida_run.script_for("trace", "Game.dll", "GetHp")
+    for bad in (("trace", "", "GetHp"), ("trace", "a.dll", "x y;"), ("other", "", "")):
+        with pytest.raises(ValueError):
+            frida_run.script_for(*bad)
+
+
+def test_collector_caps_and_summary():
+    box = frida_run.Collector(max_messages=2, max_chars=20)
+    for ret in ("0x64", "0x64", "0x50"):
+        box.add(_call(ret))
+    box.add({"type": "error", "description": "boom"})
+    assert (box.total, len(box.rows), box.dropped, box.cut) == (4, 2, 1, 2)
+    assert box.errors == ["boom"]
+    summary = box.call_summary()
+    assert summary[0] == "Panggilan: 3" and "0x64 (100) x2" in summary[1]
+    assert any("1 pesan" in note for note in box.limit_notes())
+
+
+def test_list_processes(monkeypatch):
+    _fake_frida(monkeypatch, [])
+    assert frida_run.list_processes("game") == ["7  Game.exe"]
+
+
+def test_capture_builds_report(monkeypatch):
+    script, session = _fake_frida(monkeypatch, [_call("0x64"), _call("0x64"), {"type": "send", "payload": {"kind": "hooked"}}])
+    report = frida_run.capture("game.exe", "js", "trace x", seconds=0.1)
+    assert report.report_id.startswith("frida-Game.exe-")
+    assert [s.name for s in report.sections] == ["Sesi Frida", "Pesan Frida"]
+    summary = report.sections[0].summary
+    assert "Proses: Game.exe (pid 7)" in summary and "Panggilan: 2" in summary
+    assert script.unloaded and session.detached
+
+
+def test_capture_unknown_process(monkeypatch):
+    _fake_frida(monkeypatch, [])
+    with pytest.raises(ValueError):
+        frida_run.capture("nope.exe", "js", "x", seconds=0.1)

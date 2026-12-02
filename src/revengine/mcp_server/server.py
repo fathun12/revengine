@@ -9,7 +9,7 @@ from mcp.server.fastmcp import FastMCP
 
 from revengine.adapters import source
 from revengine.cli.source_cli import _fetch
-from revengine.core import blueprint, bundle, compare, flow, query, readcode
+from revengine.core import blueprint, bundle, compare, flow, frida_run, query, readcode
 from revengine.core.doctor import run_checks
 from revengine.core.engines import describe, detect_game
 from revengine.core.config import WORKSPACE
@@ -225,6 +225,33 @@ def identify_game(folder: str) -> str:
     exists for that engine, and where its runtime.log is if present.
     """
     return "\n".join(describe(detect_game(Path(folder.strip().strip('"')))))
+
+
+@mcp.tool()
+def frida_processes(name_filter: str = "") -> str:
+    """List running processes (pid and name) as Frida sees them. Read-only: attaches to nothing."""
+    return "\n".join(frida_run.list_processes(name_filter))
+
+
+@mcp.tool()
+def frida_capture(
+    process: str, kind: str = "modules", module: str = "", target: str = "", seconds: int = 5, confirm_offline: bool = False
+) -> str:
+    """Attach Frida to one running process, observe it for a few seconds and save the result as a report.
+
+    kind is 'modules' (loaded modules) or 'trace' (log every call of one function: module plus
+    target = export name or hex offset such as 0x1A2B0; shows args and return values).
+    It only observes: nothing is changed in the process. Frida injects an agent into the process,
+    so use it only on single-player or offline software you may analyze, never on games with
+    anti-cheat. confirm_offline must be true to confirm that.
+    """
+    if not confirm_offline:
+        raise ValueError("confirm_offline must be true: only single-player or offline software without anti-cheat")
+    report = frida_run.capture(process, frida_run.script_for(kind, module, target), f"{kind} {module} {target}".strip(), seconds)
+    folder = save(report)
+    sections = ", ".join(_details(folder)) or "-"
+    md = (folder / "report.md").read_text(encoding="utf-8")
+    return f"report_id: {folder.name}\nsections for get_section: {sections}\n\n{md}"
 
 
 @mcp.tool()
