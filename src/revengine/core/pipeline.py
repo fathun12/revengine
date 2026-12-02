@@ -17,7 +17,7 @@ def analyze(path: str | Path, deep: bool = False) -> Report:
     path = Path(path)
     kind = detect(path)
     report = Report.for_file(path, kind)
-    report.workdir = WORKSPACE / f"{report.file}-{report.sha256[:8]}"
+    report.workdir = WORKSPACE / report.report_id
     for adapter in plan_for(kind, deep):
         if adapter.NAME in NATIVE_ONLY and any(s.name == "DotNet" for s in report.sections):
             continue
@@ -39,7 +39,7 @@ def analyze(path: str | Path, deep: bool = False) -> Report:
 
 
 def save(report: Report) -> Path:
-    folder = report.workdir or WORKSPACE / f"{report.file}-{report.sha256[:8]}"
+    folder = report.workdir or WORKSPACE / report.report_id
     (folder / "detail").mkdir(parents=True, exist_ok=True)
 
     md = markdown.render(report)

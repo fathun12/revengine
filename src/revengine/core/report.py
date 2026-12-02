@@ -34,6 +34,10 @@ class Report:
     workdir: Path | None = None  # folder where this analysis writes its files
     scan_limit: int | None = None  # set by an analyzer: only this many bytes are worth scanning for strings
 
+    @property
+    def report_id(self) -> str:
+        return f"{self.file}-{self.sha256[:8]}"
+
     @classmethod
     def for_file(cls, path: str | Path, kind: Kind) -> Report:
         path = Path(path)
@@ -58,6 +62,7 @@ class Report:
 
     def to_dict(self, with_detail: bool = False) -> dict:
         return {
+            "report_id": self.report_id,
             "file": self.file,
             "kind": self.kind.name,
             "label": self.kind.value,
@@ -65,6 +70,7 @@ class Report:
             "sha256": self.sha256,
             "sections": [
                 {
+                    "id": f"{self.report_id}/{s.slug}",
                     "name": s.name,
                     "headline": s.headline,
                     "summary": s.summary,

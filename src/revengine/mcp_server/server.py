@@ -9,7 +9,7 @@ from mcp.server.fastmcp import FastMCP
 
 from revengine.adapters import source
 from revengine.cli.source_cli import _fetch
-from revengine.core import blueprint, flow, query
+from revengine.core import blueprint, compare, flow, query
 from revengine.core.doctor import run_checks
 from revengine.core.engines import describe, detect_game
 from revengine.core.config import WORKSPACE
@@ -23,10 +23,7 @@ def _details(folder: Path) -> dict[str, Path]:
 
 
 def _report_dir(report_id: str) -> Path:
-    folder = (WORKSPACE / report_id).resolve()
-    if folder.parent != WORKSPACE.resolve() or not (folder / "report.json").is_file():
-        raise ValueError(f"Report '{report_id}' not found. Use list_reports to see valid IDs.")
-    return folder
+    return compare.report_dir(report_id)
 
 
 @mcp.tool()
@@ -110,6 +107,18 @@ def list_reports() -> list[dict]:
             }
         )
     return rows
+
+
+@mcp.tool()
+def compare_reports(report_a: str, report_b: str, max_examples: int = 8) -> str:
+    """Compare two saved reports section by section: which lines appeared (+, only in B) or disappeared (-, only in A).
+
+    report_a and report_b come from list_reports. Useful for two runtime logs or two versions of
+    one application. Lines are compared as text, so a changed number shows as one removed and one added line.
+    """
+    left = compare.load(_report_dir(report_a))
+    right = compare.load(_report_dir(report_b))
+    return "\n".join(compare.compare(left, right, max(max_examples, 1)))
 
 
 @mcp.tool()
