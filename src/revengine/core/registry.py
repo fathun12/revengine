@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from revengine.adapters import dotnet, electron, elf, gamemaker, ghidra, ilspy, jadx, pe, pyc, runtime, strings, tauri
+from revengine.adapters import dotnet, electron, elf, gamemaker, ghidra, ilspy, jadx, pe, pyc, runtime, source, strings, tauri
 from revengine.core.detect import Kind
 
 PLAN: dict[Kind, list[ModuleType]] = {
@@ -16,6 +16,7 @@ PLAN: dict[Kind, list[ModuleType]] = {
     Kind.DEX: [strings],
     Kind.PYC: [pyc, strings],
     Kind.RUNTIME_LOG: [runtime],
+    Kind.SOURCE_DIR: [source],
     Kind.UNKNOWN: [strings],
 }
 

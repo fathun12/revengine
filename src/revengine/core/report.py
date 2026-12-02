@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from revengine.core.detect import Kind
+from revengine.core.walk import iter_files
 
 
 @dataclass
@@ -37,13 +38,21 @@ class Report:
     def for_file(cls, path: str | Path, kind: Kind) -> Report:
         path = Path(path)
         digest = hashlib.sha256()
-        with path.open("rb") as f:
-            for chunk in iter(lambda: f.read(1024 * 1024), b""):
-                digest.update(chunk)
+        size = 0
+        if path.is_dir():
+            for p in iter_files(path):
+                n = p.stat().st_size
+                size += n
+                digest.update(f"{p.relative_to(path).as_posix()}:{n}\n".encode())
+        else:
+            size = path.stat().st_size
+            with path.open("rb") as f:
+                for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                    digest.update(chunk)
         return cls(
             file=path.name,
             kind=kind,
-            size=path.stat().st_size,
+            size=size,
             sha256=digest.hexdigest(),
         )
 

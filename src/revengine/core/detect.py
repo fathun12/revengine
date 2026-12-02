@@ -20,6 +20,7 @@ class Kind(Enum):
     ASAR = "Arsip aplikasi Electron (.asar)"
     RUNTIME_LOG = "Catatan runtime revengine (runtime.log)"
     ZIP = "Arsip ZIP biasa"
+    SOURCE_DIR = "Folder proyek kode sumber"
     UNKNOWN = "Tidak dikenali"
 
 
@@ -28,6 +29,8 @@ HEAD_SIZE = 4096
 
 def detect(path: str | Path) -> Kind:
     path = Path(path)
+    if path.is_dir():
+        return Kind.SOURCE_DIR
     with path.open("rb") as f:
         head = f.read(HEAD_SIZE)
 
