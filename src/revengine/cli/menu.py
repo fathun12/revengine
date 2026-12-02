@@ -15,7 +15,7 @@ from rich.table import Table
 
 from revengine import __version__
 from revengine.adapters import source
-from revengine.cli import doctor_cli, source_cli
+from revengine.cli import doctor_cli, memscan_cli, source_cli
 from revengine.core import query
 from revengine.core.config import WORKSPACE
 from revengine.core.detect import detect
@@ -176,6 +176,7 @@ def main() -> None:
                 choices=[
                     questionary.Choice("Analisis file", "file"),
                     questionary.Choice("Proyek kode sumber (folder, zip, GitHub)", "source"),
+                    questionary.Choice("Cari nilai di memori game", "memscan"),
                     questionary.Choice("Cek setup", "doctor"),
                     questionary.Choice("Riwayat investigasi", "history"),
                     questionary.Choice("Baca catatan runtime (RevengineLogger)", "runtime"),
@@ -194,6 +195,9 @@ def main() -> None:
                 continue
             if start == "source":
                 _run_source()
+                continue
+            if start == "memscan":
+                memscan_cli.main()
                 continue
             if start == "doctor":
                 doctor_cli.cmd_doctor()

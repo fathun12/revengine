@@ -7,7 +7,10 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
+from revengine.adapters import source
+from revengine.cli.source_cli import _fetch
 from revengine.core import query
+from revengine.core.doctor import run_checks
 from revengine.core.config import WORKSPACE
 from revengine.core.pipeline import analyze, save
 
@@ -119,6 +122,53 @@ def ghidra_query(report_id: str, command: str, arg: str = "") -> str:
     """
     _report_dir(report_id)
     return query.ask(report_id, command, arg)
+
+
+def _resolve(target: str) -> Path:
+    try:
+        return _fetch(target.strip().strip('"'))
+    except SystemExit as exc:
+        raise ValueError(str(exc)) from None
+
+
+@mcp.tool()
+def analyze_source(target: str, feature: str = "") -> str:
+    """Analyze a source project: a local folder, a .zip file, or a GitHub URL (cloned shallow into samples/).
+
+    Returns report_id plus a compact report: languages, dependencies, entry points,
+    routes/endpoints, embedded binaries. If feature is given (for example "search"),
+    also adds the files and functions related to that feature. Source code is only read, never run.
+    """
+    root = _resolve(target)
+    report = analyze(root)
+    if feature.strip():
+        report.sections.append(source.feature_section(root, feature))
+    folder = save(report)
+    sections = ", ".join(_details(folder)) or "-"
+    md = (folder / "report.md").read_text(encoding="utf-8")
+    return f"report_id: {folder.name}\nsections for get_section: {sections}\n\n{md}"
+
+
+@mcp.tool()
+def find_feature(target: str, feature: str) -> str:
+    """Find where a feature lives in a source project (folder, .zip or GitHub URL).
+
+    Ranks files by keyword hits and function/class definitions, and shows the code
+    around the hits as evidence. Try synonyms if nothing is found.
+    """
+    section = source.feature_section(_resolve(target), feature)
+    lines = [section.headline, f"Evidence: {section.source}", f"Limit: {section.limit}", ""]
+    lines += section.summary + [""] + section.detail[:150]
+    return "\n".join(lines)
+
+
+@mcp.tool()
+def doctor() -> str:
+    """Check which analysis tools are installed (read-only). Reports what is missing and what it is needed for."""
+    return "\n".join(
+        f"{'ok' if c.ok else 'MISSING'} | {c.name} | {c.detail}" + ("" if c.ok else f" | needed for: {c.needed_for}")
+        for c in run_checks()
+    )
 
 
 def main() -> None:

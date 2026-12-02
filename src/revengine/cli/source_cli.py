@@ -25,9 +25,9 @@ def _fetch(target: str) -> Path:
         name = re.sub(r"\.git$", "", target.rstrip("/")).rsplit("/", 1)[-1]
         dest = SAMPLES / name
         if dest.exists():
-            print(f"Folder {dest} sudah ada, dipakai ulang.")
+            print(f"Folder {dest} sudah ada, dipakai ulang.", file=sys.stderr)
         else:
-            print(f"Mengunduh {target} ...")
+            print(f"Mengunduh {target} ...", file=sys.stderr)
             env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
             r = subprocess.run(["git", "clone", "--depth", "1", target, str(dest)], env=env, timeout=900)
             if r.returncode != 0:
