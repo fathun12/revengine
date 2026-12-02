@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import tomllib
 from collections import Counter
@@ -38,6 +39,11 @@ FRAMEWORKS = {
 }
 SEARCHABLE = set(LANG) | {".html"}
 MAX_BYTES = 1_000_000
+TEST_DIRS = {"tests", "test", "__tests__", "fixtures", "examples", "example", "e2e", "conformance", "mocks", "__mocks__"}
+TEST_NAME_RX = re.compile(r"(\.(test|spec)\.[jt]sx?$)|(^test_.*\.py$)|(_test\.(py|go)$)")
+SOURCE_ROOTS = {"src", "lib", "app", "packages"}
+IMPORT_RX = re.compile(r"""(?:\bfrom\s+|\bimport\s*\(?\s*|\brequire\(\s*)['"](\.[^'"]+)['"]""")
+LINK_RX = re.compile(r"\[[^\]]*\]\([^)]*\)")
 
 ROUTES = [
     re.compile(r"""\b(?:app|router|server|api)\.(get|post|put|delete|patch|all)\(\s*['"`]([^'"`]+)['"`]"""),
@@ -53,19 +59,44 @@ DEF_RX = re.compile(
 )
 
 
+def _is_test(rel: str) -> bool:
+    parts = rel.split("/")
+    return any(p in TEST_DIRS for p in parts[:-1]) or bool(TEST_NAME_RX.search(parts[-1]))
+
+
+def _layer(rel: str) -> str:
+    parts = rel.split("/")
+    if len(parts) < 2:
+        return "(akar)"
+    if parts[0] in SOURCE_ROOTS and len(parts) > 2:
+        return f"{parts[0]}/{parts[1]}"
+    return parts[0]
+
+
 def available() -> bool:
     return True
 
 
 def _scan(root: Path) -> dict:
     langs, lines = Counter(), Counter()
-    out = {"total": 0, "manifests": [], "entries": [], "binaries": [], "routes": []}
+    out = {"total": 0, "manifests": [], "entries": [], "binaries": [], "routes": [], "tests": 0, "root_files": []}
+    layers: dict[str, list[int]] = {}
+    edges: Counter = Counter()
+    dirs: set[str] = set()
     for p in iter_files(root):
         rel = p.relative_to(root).as_posix()
         out["total"] += 1
+        test = _is_test(rel)
+        out["tests"] += int(test)
+        parent = rel.rpartition("/")[0]
+        if not parent:
+            out["root_files"].append(rel)
+        while parent and parent not in dirs:
+            dirs.add(parent)
+            parent = parent.rpartition("/")[0]
         if p.name in MANIFESTS:
             out["manifests"].append(rel)
-        if p.name in ENTRY_NAMES:
+        if p.name in ENTRY_NAMES and not test:
             out["entries"].append(rel)
         ext = p.suffix.lower()
         try:
@@ -79,13 +110,27 @@ def _scan(root: Path) -> dict:
             text = p.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
+        n_lines = text.count("\n") + 1
         langs[lang] += 1
-        lines[lang] += text.count("\n") + 1
+        lines[lang] += n_lines
+        stat = layers.setdefault(_layer(rel), [0, 0, 0])
+        if test:
+            stat[2] += 1
+            continue
+        stat[0] += 1
+        stat[1] += n_lines
+        if lang in ("JavaScript", "TypeScript"):
+            base = posixpath.dirname(rel)
+            for m in IMPORT_RX.finditer(text):
+                target = posixpath.normpath(posixpath.join(base, m.group(1)))
+                if not target.startswith(".."):
+                    edges[(_layer(rel), target)] += 1
         for rx in ROUTES:
             for m in rx.finditer(text):
                 verb = m.group(1) if rx.groups > 1 else "command"
                 out["routes"].append((rel, text.count("\n", 0, m.start()) + 1, verb, m.group(rx.groups)))
     out["langs"], out["lines"] = langs, lines
+    out["layers"], out["edges"], out["dirs"] = layers, edges, dirs
     return out
 
 
@@ -100,7 +145,7 @@ def _deps(root: Path, manifests: list[str]) -> dict[str, list[str]]:
                 data = json.loads(text)
                 names = [*data.get("dependencies", {}), *data.get("devDependencies", {})]
             elif p.name == "requirements.txt":
-                names = [m.group(0).lower() for ln in text.splitlines() if (m := re.match(r"[A-Za-z0-9_.\-]+", ln.strip()))]
+                names = [m.group(0).lower() for ln in text.splitlines() if not ln.strip().startswith(("-", "#", "\\")) and (m := re.match(r"[A-Za-z0-9_.\-]+", ln.strip()))]
             elif p.name == "pyproject.toml":
                 data = tomllib.loads(text)
                 names = [m.group(0).lower() for d in data.get("project", {}).get("dependencies", []) if (m := re.match(r"[A-Za-z0-9_.\-]+", d))]
@@ -121,7 +166,8 @@ def _readme(root: Path) -> list[str]:
         p = root / name
         if p.is_file():
             lines = [ln.strip() for ln in p.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
-            return lines[:4]
+            plain = [ln for ln in lines if not ln.startswith(("<", "![", "|", "```")) and len(LINK_RX.sub("", ln).strip(" ·|-*#")) >= 15]
+            return plain[:4]
     return []
 
 
@@ -145,6 +191,27 @@ def run(path: Path, report: Report) -> None:
         source=src, limit="Baris dihitung kasar; berkas di atas 1 MB dilewati; framework ditebak dari daftar dependensi.",
     ))
 
+    layers = data["layers"]
+    if layers:
+        rows = sorted(layers.items(), key=lambda kv: -kv[1][1])
+        layer_lines = [f"{name}: {f} berkas kode, {n} baris, {t} berkas tes" for name, (f, n, t) in rows]
+        flow: Counter = Counter()
+        for (src_layer, target), n in data["edges"].items():
+            dst = _layer(target + "/x" if target in data["dirs"] else target)
+            if dst != src_layer:
+                flow[(src_layer, dst)] += n
+        links = [f"{a} -> {b}: {n} impor" for (a, b), n in flow.most_common()]
+        sm = [f"Berkas tes: {data['tests']} dari {data['total']}", "Lapisan (urut jumlah baris):"] + layer_lines[:15]
+        sm += ["Arah impor antar lapisan (A -> B = A memakai B):"] + links[:20]
+        if data["root_files"]:
+            sm.append("Berkas di akar: " + ", ".join(data["root_files"][:25]))
+        report.sections.append(Section(
+            "Struktur", summary=sm, detail=layer_lines + [""] + links,
+            headline=f"{len(layers)} lapisan, {len(links)} arah impor antar lapisan",
+            source=src + "; baris import/from/require relatif di berkas TS/JS yang bukan tes",
+            limit="Hanya impor relatif TS/JS (alias path, impor dinamis, dan bahasa lain tidak dihitung); berkas tes dan di atas 1 MB dilewati; lapisan = folder tingkat 1, atau tingkat 2 di bawah src/lib/app/packages.",
+        ))
+
     if deps:
         sm, dt = [], []
         for rel, names in deps.items():
@@ -157,13 +224,18 @@ def run(path: Path, report: Report) -> None:
 
     entries = list(data["entries"])
     for rel in data["manifests"]:
-        if rel.endswith("package.json"):
+        if rel.endswith("package.json") and not _is_test(rel):
             try:
                 pkg = json.loads((root / rel).read_text(encoding="utf-8", errors="ignore"))
             except (ValueError, OSError):
                 continue
             if pkg.get("main"):
                 entries.append(f"{rel} -> main = {pkg['main']}")
+            bins = pkg.get("bin")
+            if isinstance(bins, str):
+                bins = {pkg.get("name", "bin"): bins}
+            if isinstance(bins, dict):
+                entries += [f"{rel} -> perintah {k}: {v}" for k, v in bins.items()]
             entries += [f"{rel} -> script {k}: {v}" for k, v in list(pkg.get("scripts", {}).items())[:8]]
     if entries:
         report.sections.append(Section(
@@ -175,7 +247,7 @@ def run(path: Path, report: Report) -> None:
         lines = [f"{verb.upper()} {route}  ({rel}:{no})" for rel, no, verb, route in data["routes"]]
         report.sections.append(Section(
             "Rute dan endpoint", summary=lines[:40], detail=lines, headline=f"{len(lines)} rute/endpoint/perintah ditemukan",
-            source=src, limit="Dicari dengan regex, bukan parser: rute dinamis atau hasil pembangkitan kode bisa terlewat.",
+            source=src, limit="Dicari dengan regex, bukan parser: rute dinamis atau hasil pembangkitan kode bisa terlewat; berkas tes dilewati.",
         ))
 
     if data["binaries"]:
