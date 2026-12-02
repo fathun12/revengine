@@ -91,7 +91,7 @@ def run(path: Path, report: Report) -> None:
     if not (out / "summary.txt").is_file():
         raise RuntimeError("Ghidra tidak menghasilkan hasil. Akhir log: " + log[-500:].strip())
     (out / "project.txt").write_text(str(scratch / "proj"), encoding="utf-8")
-    report.sections += summarize(out, _commands(report))
+    report.sections += summarize(out, _commands(report), _exports(report))
 
 
 def _read_summary(file: Path) -> dict[str, str]:
@@ -109,8 +109,8 @@ def _interesting(rows: list[str]) -> list[tuple[str, str, str, str]]:
     return found
 
 
-def summarize(out: Path, commands: list[str] | None = None) -> list[Section]:
-    return _base(out) + _callmap(out) + _handlers(out, commands or [])
+def summarize(out: Path, commands: list[str] | None = None, exports: list[str] | None = None) -> list[Section]:
+    return _base(out) + _callmap(out, exports) + _names(out) + _handlers(out, commands or [])
 
 
 def _base(out: Path) -> list[Section]:
@@ -130,7 +130,11 @@ def _base(out: Path) -> list[Section]:
         f"{functions} fungsi ({named} bernama, {functions - named} otomatis FUN_*)",
         f"{len(hits)} fungsi memanggil API mencurigakan; {info.get('decompiled', 0)} teratas didekompilasi",
     ]
-    top = [f"{addr} {name} ({size} byte): {apis.replace(',', ', ')}" for addr, name, size, apis in hits[:10]]
+    top = [
+        f"{addr} {name} ({size} byte): {apis.replace(',', ', ')}"
+        + (" (biasanya bawaan kompiler, bukan anti-debug)" if apis == "IsDebuggerPresent" else "")
+        for addr, name, size, apis in hits[:10]
+    ]
     return [
         Section(
             "Ghidra",
@@ -159,7 +163,7 @@ def _base(out: Path) -> list[Section]:
 TREE_LINES = 60
 
 
-def _callmap(out: Path) -> list[Section]:
+def _callmap(out: Path, exports: list[str] | None = None) -> list[Section]:
     """Call tree from the entry point, plus function hints taken from the strings each function uses."""
     file = out / "callmap.tsv"
     if not file.is_file():
@@ -183,12 +187,15 @@ def _callmap(out: Path) -> list[Section]:
             return
         for callee in callees:
             cname, _, caddr = callee.rpartition("@")
+            if cname.startswith(NOISE):
+                continue
             if caddr in rows:
                 walk(caddr, depth + 1)
             elif len(tree) < TREE_LINES:
                 tree.append("  " * (depth + 1) + f"{cname} (API atau di luar program)")
 
-    named = [a for a, r in rows.items() if r[0] in ROOTS]
+    wanted = set(exports or []) or ROOTS
+    named = [a for a, r in rows.items() if r[0] in wanted] or [a for a, r in rows.items() if r[0] in ROOTS]
     for start in named or [entry]:
         walk(start, 0)
     if not tree:
@@ -220,6 +227,13 @@ def _callmap(out: Path) -> list[Section]:
 
 
 ROOTS = {"entry", "main", "WinMain", "wWinMain", "mainCRTStartup", "WinMainCRTStartup"}
+NOISE = (
+    "__scrt_", "_guard_", "__security_", "__GSHandler", "__acrt_", "__vcrt_", "_RTC_", "_initterm",
+    "_Init_thread", "__C_specific_handler", "_CxxThrowException", "__CxxFrameHandler", "_onexit",
+    "_crt_", "__report_", "atexit",
+)
+CALL_NAME = re.compile(r"\b([A-Za-z_]\w{4,})\(\)\s*=>")
+SOURCE_FILE = re.compile(r"([\w .-]+\.(?:cpp|cc|cxx|c|h|hpp))\b")
 
 
 def _commands(report: Report) -> list[str]:
@@ -230,6 +244,54 @@ def _commands(report: Report) -> list[str]:
                 if line.startswith("Perintah Rust"):
                     return [c.strip() for c in line.rpartition("): ")[2].split(",") if c.strip()]
     return []
+
+
+def _exports(report: Report) -> list[str]:
+    """Names of exported functions found by the PE adapter (empty if none)."""
+    for section in report.sections:
+        if section.name == "Export":
+            for line in section.summary:
+                if "diekspor:" in line:
+                    chunks = line.rpartition("diekspor:")[2].split(",")
+                    return [c.split()[0] for c in chunks if c.strip()]
+    return []
+
+
+def _names(out: Path) -> list[Section]:
+    """Names mentioned in log strings (for FUN_* functions) and original source files seen in strings."""
+    file = out / "callmap.tsv"
+    if not file.is_file():
+        return []
+    guessed: list[str] = []
+    by_file: dict[str, list[str]] = {}
+    for line in file.read_text(encoding="utf-8").splitlines()[1:]:
+        cols = line.split("\t") + ["", "", ""]
+        addr, name = cols[0], cols[1]
+        texts = [s for s in cols[3].split(";;") if s]
+        for text in texts:
+            if "\\" in text or "/" in text:
+                m = SOURCE_FILE.search(text)
+                if m:
+                    by_file.setdefault(m.group(1).strip(), []).append(f"{addr} {name}")
+        if name.startswith("FUN_"):
+            found = list(dict.fromkeys(n for t in texts for n in CALL_NAME.findall(t)))
+            if found:
+                guessed.append(f"{addr} {name} -> {' / '.join(found[:2])}")
+    if not guessed and not by_file:
+        return []
+    files = sorted(by_file.items(), key=lambda kv: -len(kv[1]))
+    summary = guessed[:25] + [f"{f}: {len(v)} fungsi, mis. {', '.join(v[:3])}" for f, v in files[:15]]
+    detail = guessed + [f"{f}: {', '.join(v)}" for f, v in files]
+    return [
+        Section(
+            "Nama dari log",
+            headline=f"{len(guessed)} fungsi FUN_* menyebut nama di pesan lognya; {len(by_file)} berkas sumber asli terlihat",
+            summary=summary,
+            detail=detail,
+            source="callmap.tsv: string di dalam tiap fungsi (pola 'Nama() =>' dan path berkas .cpp/.c/.h)",
+            limit="nama diambil dari pesan log: fungsi itu bisa saja pemanggil, bukan fungsi bernama itu. Path yang terpotong (60 karakter) tidak terbaca",
+        )
+    ]
 
 
 def _handlers(out: Path, commands: list[str]) -> list[Section]:

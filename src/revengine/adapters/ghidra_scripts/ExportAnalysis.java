@@ -79,8 +79,22 @@ public class ExportAnalysis extends GhidraScript {
         StringBuilder code = new StringBuilder();
         DecompInterface decomp = new DecompInterface();
         decomp.openProgram(currentProgram);
-        int decompiled = 0;
+        List<Function> order = new ArrayList<>();
+        AddressIterator exported = currentProgram.getSymbolTable().getExternalEntryPointIterator();
+        while (exported.hasNext() && order.size() < 20) {
+            Function e = getFunctionAt(exported.next());
+            if (e != null && !e.getName().equals("entry") && !order.contains(e)) {
+                order.add(e);
+                hitsByFunction.putIfAbsent(e, new TreeSet<String>());
+            }
+        }
         for (Function f : interesting) {
+            if (!order.contains(f)) {
+                order.add(f);
+            }
+        }
+        int decompiled = 0;
+        for (Function f : order) {
             if (decompiled >= MAX_DECOMPILE || monitor.isCancelled()) {
                 break;
             }
