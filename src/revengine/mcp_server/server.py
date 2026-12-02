@@ -9,7 +9,7 @@ from mcp.server.fastmcp import FastMCP
 
 from revengine.adapters import source
 from revengine.cli.source_cli import _fetch
-from revengine.core import blueprint, compare, flow, query, readcode
+from revengine.core import blueprint, bundle, compare, flow, query, readcode
 from revengine.core.doctor import run_checks
 from revengine.core.engines import describe, detect_game
 from revengine.core.config import WORKSPACE
@@ -197,6 +197,24 @@ def make_blueprint(target: str, feature: str) -> str:
     """
     path = blueprint.write(_resolve(target), feature)
     return f"saved: {path}\n\n" + path.read_text(encoding="utf-8")
+
+
+@mcp.tool()
+def export_bundle(report_id: str, include_detail: bool = False) -> str:
+    """Export a saved report as one verifiable JSON bundle.
+
+    Each section becomes a record with a fixed id and its source; each limit becomes an
+    explicit unknown linked to its record; a SHA-256 digest covers everything. Saved under
+    workspace/bundles/. include_detail=True also embeds the Level 2 detail lines (can be large).
+    """
+    path = bundle.export_file(report_id, include_detail)
+    return f"saved: {path}\n" + "\n".join(bundle.check_file(path))
+
+
+@mcp.tool()
+def verify_bundle(path: str) -> str:
+    """Check a bundle file made by export_bundle: format, digest, duplicate ids, detail hashes. Read-only."""
+    return "\n".join(bundle.check_file(Path(path.strip().strip('"'))))
 
 
 @mcp.tool()
