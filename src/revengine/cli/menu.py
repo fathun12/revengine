@@ -14,9 +14,8 @@ from rich.markup import escape
 from rich.table import Table
 
 from revengine import __version__
-from revengine.adapters import source
 from revengine.cli import doctor_cli, memscan_cli, source_cli
-from revengine.core import query
+from revengine.core import flow, query
 from revengine.core.config import WORKSPACE
 from revengine.core.detect import detect
 from revengine.core.pipeline import analyze, save
@@ -128,7 +127,7 @@ def _run_source() -> None:
     with console.status("Menganalisis..."):
         report = analyze(root)
         if term:
-            report.sections.append(source.feature_section(root, term))
+            report.sections += flow.feature_sections(root, term)
         folder = save(report)
     _show_result(report, folder)
     if _copy_to_clipboard(folder / "prompt.txt"):

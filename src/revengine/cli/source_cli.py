@@ -12,8 +12,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-from revengine.adapters import source
-from revengine.core import pipeline
+from revengine.core import flow, pipeline
 from revengine.core.config import PROJECT_ROOT
 
 SAMPLES = PROJECT_ROOT / "samples"
@@ -69,7 +68,7 @@ def main() -> None:
     term = " ".join(sys.argv[2:]).strip()
     report = pipeline.analyze(root)
     if term:
-        report.sections.append(source.feature_section(root, term))
+        report.sections += flow.feature_sections(root, term)
     folder = pipeline.save(report)
     for s in report.sections:
         print(f"- {s.name}: {s.headline}")

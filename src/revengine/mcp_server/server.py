@@ -9,7 +9,7 @@ from mcp.server.fastmcp import FastMCP
 
 from revengine.adapters import source
 from revengine.cli.source_cli import _fetch
-from revengine.core import query
+from revengine.core import flow, query
 from revengine.core.doctor import run_checks
 from revengine.core.config import WORKSPACE
 from revengine.core.pipeline import analyze, save
@@ -142,7 +142,7 @@ def analyze_source(target: str, feature: str = "") -> str:
     root = _resolve(target)
     report = analyze(root)
     if feature.strip():
-        report.sections.append(source.feature_section(root, feature))
+        report.sections += flow.feature_sections(root, feature)
     folder = save(report)
     sections = ", ".join(_details(folder)) or "-"
     md = (folder / "report.md").read_text(encoding="utf-8")
@@ -156,9 +156,10 @@ def find_feature(target: str, feature: str) -> str:
     Ranks files by keyword hits and function/class definitions, and shows the code
     around the hits as evidence. Try synonyms if nothing is found.
     """
-    section = source.feature_section(_resolve(target), feature)
-    lines = [section.headline, f"Evidence: {section.source}", f"Limit: {section.limit}", ""]
-    lines += section.summary + [""] + section.detail[:150]
+    lines: list[str] = []
+    for section in flow.feature_sections(_resolve(target), feature):
+        lines += [f"## {section.name}: {section.headline}", f"Evidence: {section.source}", f"Limit: {section.limit}", ""]
+        lines += section.summary + [""] + section.detail[:100] + [""]
     return "\n".join(lines)
 
 
