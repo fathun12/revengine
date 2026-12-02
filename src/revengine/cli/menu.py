@@ -81,6 +81,7 @@ def _run_quick(path: Path, deep: bool = False) -> str:
             "Mau ngapain?",
             choices=[
                 questionary.Choice("Salin Prompt Lanjutan ke clipboard", "copy"),
+                *([questionary.Choice("Salin prompt mirip (bikin versi sendiri)", "mirip")] if (folder / "prompt-mirip.txt").is_file() else []),
                 questionary.Choice("Buka folder hasil", "open"),
                 questionary.Choice("Analisis file lain", "other"),
                 questionary.Choice("Keluar", "quit"),
@@ -91,6 +92,11 @@ def _run_quick(path: Path, deep: bool = False) -> str:
                 console.print("[green]Prompt sudah disalin. Tekan Ctrl+V di chat AI, lalu isi bagian 'Tujuanku'.[/green]")
             else:
                 console.print("[red]Gagal menyalin. Buka prompt.txt di folder hasil dan salin manual.[/red]")
+        elif choice == "mirip":
+            if _copy_to_clipboard(folder / "prompt-mirip.txt"):
+                console.print("[green]Prompt mirip sudah disalin. Tekan Ctrl+V di chat AI.[/green]")
+            else:
+                console.print("[red]Gagal menyalin. Buka prompt-mirip.txt di folder hasil dan salin manual.[/red]")
         elif choice == "open":
             os.startfile(folder)
         else:
