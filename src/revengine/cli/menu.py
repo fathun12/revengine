@@ -11,10 +11,11 @@ from pathlib import Path
 import questionary
 from rich.console import Console
 from rich.markup import escape
-from rich.panel import Panel
 from rich.table import Table
 
 from revengine import __version__
+from revengine.adapters import source
+from revengine.cli import doctor_cli, source_cli
 from revengine.core import query
 from revengine.core.config import WORKSPACE
 from revengine.core.detect import detect
@@ -44,7 +45,7 @@ def _show_info(report: Report) -> None:
     table.add_row("Jenis", f"[bold]{report.kind.value}[/bold]")
     table.add_row("Ukuran", f"{report.size:,} byte")
     table.add_row("SHA-256", report.sha256)
-    console.print(Panel(table, title="File target", expand=False))
+    console.print(table)
 
 
 def _copy_to_clipboard(file: Path) -> bool:
@@ -59,10 +60,11 @@ def _copy_to_clipboard(file: Path) -> bool:
 
 
 def _show_result(report: Report, folder: Path) -> None:
-    lines = [f"[bold]{escape(report.file)}[/bold] · {report.kind.value}", ""]
-    lines += [f"  • {escape(s.headline)}" for s in report.sections if s.headline]
-    lines += ["", f"Laporan: {escape(str(folder))}"]
-    console.print(Panel("\n".join(lines), title="Hasil analisis", expand=False))
+    console.print(f"\n[bold]{escape(report.file)}[/bold]  [dim]{report.kind.value}[/dim]\n")
+    for s in report.sections:
+        if s.headline:
+            console.print(f"  {escape(s.name):<24}{escape(s.headline)}")
+    console.print(f"\n[dim]{escape(str(folder))}[/dim]\n")
 
 
 def _run_quick(path: Path, deep: bool = False) -> str:
@@ -112,6 +114,27 @@ def _run_runtime() -> str:
     return _run_quick(copy)
 
 
+def _run_source() -> None:
+    """Analyze a source project: folder, .zip or GitHub URL. Clone/extract goes to samples only."""
+    target = questionary.text("Folder, file .zip, atau URL GitHub:").ask()
+    if not target:
+        return
+    term = (questionary.text("Fitur yang mau ditelusuri (kosongkan jika tidak ada):").ask() or "").strip()
+    try:
+        root = source_cli._fetch(target.strip().strip('"'))
+    except SystemExit as exc:
+        console.print(f"[red]{escape(str(exc))}[/red]")
+        return
+    with console.status("Menganalisis..."):
+        report = analyze(root)
+        if term:
+            report.sections.append(source.feature_section(root, term))
+        folder = save(report)
+    _show_result(report, folder)
+    if _copy_to_clipboard(folder / "prompt.txt"):
+        console.print("Prompt Lanjutan sudah disalin. Tekan Ctrl+V di chat AI.")
+
+
 def _run_ask() -> None:
     """Ask questions about a kept Ghidra analysis; each answer is copied for a chat AI."""
     ids = query.analyses()
@@ -143,9 +166,7 @@ def _run_ask() -> None:
 
 
 def main() -> None:
-    console.print(
-        Panel(f"[bold]revengine[/bold] v{__version__}\nMesin bongkar file otomatis", expand=False)
-    )
+    console.print(f"[bold]revengine[/bold] [dim]v{__version__}[/dim]\n")
     report: Report | None = None
 
     while True:
@@ -154,6 +175,9 @@ def main() -> None:
                 "Mulai dari mana?",
                 choices=[
                     questionary.Choice("Analisis file", "file"),
+                    questionary.Choice("Proyek kode sumber (folder, zip, GitHub)", "source"),
+                    questionary.Choice("Cek setup", "doctor"),
+                    questionary.Choice("Riwayat investigasi", "history"),
                     questionary.Choice("Baca catatan runtime (RevengineLogger)", "runtime"),
                     questionary.Choice("Tanya fungsi (hasil analisis dalam Ghidra)", "ask"),
                     questionary.Choice("Keluar", "quit"),
@@ -167,6 +191,15 @@ def main() -> None:
                 continue
             if start == "ask":
                 _run_ask()
+                continue
+            if start == "source":
+                _run_source()
+                continue
+            if start == "doctor":
+                doctor_cli.cmd_doctor()
+                continue
+            if start == "history":
+                doctor_cli.cmd_history("")
                 continue
             target = _pick_file()
             if target is None:
