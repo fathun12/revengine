@@ -9,7 +9,7 @@ from mcp.server.fastmcp import FastMCP
 
 from revengine.adapters import source
 from revengine.cli.source_cli import _fetch
-from revengine.core import blueprint, compare, flow, query
+from revengine.core import blueprint, compare, flow, query, readcode
 from revengine.core.doctor import run_checks
 from revengine.core.engines import describe, detect_game
 from revengine.core.config import WORKSPACE
@@ -171,6 +171,21 @@ def find_feature(target: str, feature: str) -> str:
         lines += [f"## {section.name}: {section.headline}", f"Evidence: {section.source}", f"Limit: {section.limit}", ""]
         lines += section.summary + [""] + section.detail[:100] + [""]
     return "\n".join(lines)
+
+
+@mcp.tool()
+def read_code(target: str, file: str) -> str:
+    """Summarize one TS/JS file of a source project (folder, .zip or GitHub URL).
+
+    file is a path relative to the project root. Shows every export with its doc comment,
+    the fields of interfaces and types, the methods of classes, and the local files it imports.
+    Use it after find_feature to see how a feature is built. Read-only; function bodies are not shown.
+    """
+    root = _resolve(target).resolve()
+    path = (root / file).resolve()
+    if root not in path.parents or not path.is_file():
+        raise ValueError(f"File not found in project: {file}")
+    return "\n".join(readcode.summarize(path))
 
 
 @mcp.tool()
