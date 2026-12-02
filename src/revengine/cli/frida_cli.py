@@ -3,6 +3,7 @@
 Usage:
   python -m revengine.cli.frida_cli proses [filter]
   python -m revengine.cli.frida_cli modul <process name or pid> [seconds]
+  python -m revengine.cli.frida_cli spawn <path to .exe> [seconds]
   python -m revengine.cli.frida_cli jejak <process> <module> <export name or 0xOFFSET> [seconds]
 """
 
@@ -27,12 +28,12 @@ def _seconds(args: list[str], index: int) -> int:
     return int(args[index])
 
 
-def _run(process: str, js: str, label: str, seconds: int) -> None:
+def _run(process: str, js: str, label: str, seconds: int, spawn: bool = False) -> None:
     print(WARNING)
     if input("Proses ini single-player atau offline, tanpa anti-cheat? (y/N) ").strip().lower() != "y":
         print("Tidak ada yang dilakukan.")
         return
-    report = frida_run.capture(process, js, label, seconds)
+    report = frida_run.capture(process, js, label, seconds, spawn)
     folder = save(report)
     for section in report.sections:
         print(f"== {section.name}")
@@ -48,6 +49,8 @@ def main() -> None:
             print("\n".join(frida_run.list_processes(args[1] if len(args) > 1 else "")))
         elif args[:1] == ["modul"] and len(args) in (2, 3):
             _run(args[1], frida_run.script_for("modules"), "modules", _seconds(args, 2))
+        elif args[:1] == ["spawn"] and len(args) in (2, 3):
+            _run(args[1], frida_run.script_for("modules"), "modules (spawn)", _seconds(args, 2), spawn=True)
         elif args[:1] == ["jejak"] and len(args) in (4, 5):
             _run(args[1], frida_run.script_for("trace", args[2], args[3]), f"trace {args[2]} {args[3]}", _seconds(args, 4))
         else:

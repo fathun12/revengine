@@ -7,6 +7,8 @@ import json
 import re
 import time
 from collections import Counter
+from pathlib import Path
+from types import SimpleNamespace
 
 from revengine.core.detect import Kind
 from revengine.core.report import Report, Section
@@ -122,29 +124,40 @@ def list_processes(name_filter: str = "") -> list[str]:
     return [f"{pid}  {name}" for name, pid in rows] or ["Tidak ada proses yang cocok."]
 
 
-def capture(process: str, js: str, label: str, seconds: float = 5) -> Report:
+def capture(process: str, js: str, label: str, seconds: float = 5, spawn: bool = False) -> Report:
     frida, device = _device()
     seconds = max(0.1, min(float(seconds), MAX_SECONDS))
-    target = process.strip()
-    found = [
-        p for p in device.enumerate_processes()
-        if (str(p.pid) == target if target.isdigit() else p.name.lower() == target.lower())
-    ]
-    if not found:
-        raise ValueError(f"Process '{target}' not found. List them with the 'proses' command")
-    if len(found) > 1:
-        raise ValueError(f"More than one process matches '{target}': pids {', '.join(str(p.pid) for p in found)}. Use a pid")
-    proc = found[0]
+    target = process.strip().strip('"')
+    if spawn:
+        if not Path(target).is_file():
+            raise ValueError(f"File not found: {target}")
+        proc = SimpleNamespace(name=Path(target).name, pid=None)
+    else:
+        found = [
+            p for p in device.enumerate_processes()
+            if (str(p.pid) == target if target.isdigit() else p.name.lower() == target.lower())
+        ]
+        if not found:
+            raise ValueError(f"Process '{target}' not found. List them with the 'proses' command")
+        if len(found) > 1:
+            raise ValueError(f"More than one process matches '{target}': pids {', '.join(str(p.pid) for p in found)}. Use a pid")
+        proc = found[0]
     box = Collector()
     state = {"detach": None, "early": None}
     session = script = None
+    spawned = False
     started = time.monotonic()
     try:
+        if spawn:
+            proc.pid = device.spawn([target])
+            spawned = True
         session = device.attach(proc.pid)
         session.on("detached", lambda reason, crash=None: state.update(detach=str(reason)))
         script = session.create_script(js)
         script.on("message", lambda message, data: box.add(message))
         script.load()
+        if spawn:
+            device.resume(proc.pid)
         try:
             while time.monotonic() - started < seconds and state["detach"] is None:
                 time.sleep(0.1)
@@ -160,6 +173,11 @@ def capture(process: str, js: str, label: str, seconds: float = 5) -> Report:
                     closer()
                 except Exception:
                     pass
+        if spawned:
+            try:
+                device.kill(proc.pid)
+            except Exception:
+                pass
     elapsed = time.monotonic() - started
     summary = [
         f"Proses: {proc.name} (pid {proc.pid})",
