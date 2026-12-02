@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import builtins
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -17,6 +18,8 @@ AMBIGUOUS = 4  # a name defined this often is too vague to follow
 MAX_SEEDS = 6
 MAX_SUMMARY = 60
 UP_DEPTH, DOWN_DEPTH = 2, 3
+BUILTINS = set(dir(builtins))
+DEFINERS = {"function", "def", "fn", "func"}
 
 KEYWORDS = {
     "if", "for", "while", "switch", "catch", "return", "else", "new", "sizeof", "typeof",
@@ -40,6 +43,10 @@ class Def:
     calls: set[str]
 
     @property
+    def ext(self) -> str:
+        return self.rel.rsplit(".", 1)[-1].lower()
+
+    @property
     def where(self) -> str:
         return f"{self.name} ({self.rel}:{self.line})"
 
@@ -60,6 +67,7 @@ def _py_defs(rel: str, text: str) -> list[Def]:
                     if name:
                         calls.add(name)
             calls.discard(node.name)
+            calls -= BUILTINS
             out.append(Def(node.name, rel, node.lineno, calls))
     return out
 
@@ -72,7 +80,8 @@ def _rx_defs(rel: str, text: str) -> list[Def]:
         if not m:
             continue
         name = next(g for g in m.groups() if g)
-        if name not in KEYWORDS and ln.split()[0] not in KEYWORDS:
+        first = ln.split()[0]
+        if name not in KEYWORDS and (first in DEFINERS or first not in KEYWORDS):
             starts.append((i, name))
     out = []
     for k, (i, name) in enumerate(starts):
@@ -125,7 +134,8 @@ def flow_section(root: Path, term: str) -> Section:
     def up(d: Def, depth: int, seen: set, pad: str) -> None:
         if depth == 0 or len(by_name[d.name]) >= AMBIGUOUS:
             return
-        for c in sorted(callers[d.name], key=lambda x: (x.rel, x.line))[:5]:
+        same = [c for c in callers[d.name] if c.ext == d.ext]
+        for c in sorted(same, key=lambda x: (x.rel, x.line))[:5]:
             if (c.rel, c.line) in seen:
                 continue
             seen.add((c.rel, c.line))
@@ -136,7 +146,7 @@ def flow_section(root: Path, term: str) -> Section:
         if depth == 0:
             return
         for name in sorted(d.calls):
-            targets = by_name.get(name, [])
+            targets = [t for t in by_name.get(name, []) if t.ext == d.ext]
             if not targets or len(targets) >= AMBIGUOUS:
                 continue
             for t in targets[:2]:
