@@ -4,11 +4,12 @@ Usage:
   python -m revengine.cli.logger_cli kenali <game folder>
   python -m revengine.cli.logger_cli target <game folder> [keyword ...]
   python -m revengine.cli.logger_cli baca <game folder>
+  python -m revengine.cli.logger_cli pasang <game folder>   (asks first, backs up, logs)
+  python -m revengine.cli.logger_cli copot <game folder>    (undo a pasang)
 """
 
 from __future__ import annotations
 
-import re
 import shutil
 import sys
 from datetime import datetime
@@ -17,6 +18,7 @@ from pathlib import Path
 from revengine.core import gmdata
 from revengine.core.config import WORKSPACE
 from revengine.core.engines import describe, detect_game, find_log
+from revengine.core.installer import apply, log, plan_install, targets_path, uninstall
 from revengine.core.pipeline import analyze, save
 
 DEFAULT_WORDS = ["money", "gold", "coin", "cash", "budget", "treasury", "wealth"]
@@ -38,8 +40,7 @@ def cmd_target(folder: str, words: list[str]) -> None:
     if not chosen:
         print(f"{len(names)} script ditemukan, tidak ada yang cocok dengan: {', '.join(keywords)}")
         return
-    slug = re.sub(r"[^\w-]+", "-", info.folder.name).strip("-").lower()
-    out = WORKSPACE / "targets" / f"{slug}-gm.txt"
+    out = targets_path(info)
     out.parent.mkdir(parents=True, exist_ok=True)
     header = [
         "# revengine GameMaker targets: satu nama script per baris, baris '#' diabaikan",
@@ -72,6 +73,50 @@ def cmd_baca(folder: str) -> None:
     print(f"Hasil: {result}")
 
 
+def cmd_pasang(folder: str) -> None:
+    info = detect_game(Path(folder))
+    plan = plan_install(info)
+    print(f"Game  : {info.folder}")
+    print(f"Mesin : {info.engine}")
+    for problem in plan.problems:
+        print(f"Masalah: {problem}")
+    if plan.problems or not plan.steps:
+        return
+    for step in plan.steps:
+        note = "  (mengganti berkas yang ada, dicadangkan dulu)" if step.replaces else ""
+        print(f"Salin {step.src}\n   ke {step.dest}{note}")
+    print("Tidak ada berkas lain yang disentuh. Bisa dikembalikan dengan: copot")
+    if input("Lanjut? (y/N) ").strip().lower() != "y":
+        print("Tidak ada yang diubah.")
+        log(f"pasang {info.folder}: dibatalkan")
+        return
+    try:
+        lines = apply(plan)
+    except OSError as exc:
+        print(f"Gagal: {exc}. Kalau game sedang berjalan, tutup dulu lalu ulangi.")
+        log(f"pasang {info.folder}: GAGAL {exc}")
+        return
+    print("\n".join(lines))
+    log(*(f"pasang {info.folder}: {line}" for line in lines))
+
+
+def cmd_copot(folder: str) -> None:
+    info = detect_game(Path(folder))
+    print(f"Game  : {info.folder}")
+    if input("Kembalikan game ke keadaan sebelum pasang? (y/N) ").strip().lower() != "y":
+        print("Tidak ada yang diubah.")
+        log(f"copot {info.folder}: dibatalkan")
+        return
+    try:
+        lines = uninstall(info.folder)
+    except OSError as exc:
+        print(f"Gagal: {exc}. Kalau game sedang berjalan, tutup dulu lalu ulangi.")
+        log(f"copot {info.folder}: GAGAL {exc}")
+        return
+    print("\n".join(lines))
+    log(*(f"copot {info.folder}: {line}" for line in lines))
+
+
 def main() -> None:
     args = sys.argv[1:]
     if len(args) < 2:
@@ -84,6 +129,10 @@ def main() -> None:
         cmd_target(folder, args[2:])
     elif cmd == "baca":
         cmd_baca(folder)
+    elif cmd == "pasang":
+        cmd_pasang(folder)
+    elif cmd == "copot":
+        cmd_copot(folder)
     else:
         print(__doc__)
 
