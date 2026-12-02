@@ -28,6 +28,7 @@ def test_pick_filters_by_keyword():
     names = ["gml_Script_a_money_get", "gml_Script_b_hp", "gml_Script_c_gold_add"]
     assert gmdata.pick(names, ["money", "gold"]) == [names[0], names[2]]
     assert gmdata.pick(names, []) == []
+    assert gmdata.pick(["gml_Script_ComponentAgingOld", "gml_Script_GiveGold"], ["gold"]) == ["gml_Script_GiveGold"]
 
 
 def test_detect_gamemaker_yyc_and_vm(tmp_path):

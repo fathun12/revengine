@@ -19,7 +19,7 @@ from revengine.core.config import WORKSPACE
 from revengine.core.engines import describe, detect_game, find_log
 from revengine.core.pipeline import analyze, save
 
-DEFAULT_WORDS = ["money", "gold", "coin", "cash", "budget", "treasur", "wealth"]
+DEFAULT_WORDS = ["money", "gold", "coin", "cash", "budget", "treasury", "wealth"]
 PREVIEW = 20
 
 

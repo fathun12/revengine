@@ -55,8 +55,16 @@ def script_names(path: Path) -> list[str]:
     return sorted(found)
 
 
+TOKEN_RX = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+
+
+def _tokens(name: str) -> set[str]:
+    return {t.lower() for t in TOKEN_RX.findall(name.removeprefix("gml_Script_"))}
+
+
 def pick(names: list[str], keywords: list[str], limit: int = 300) -> list[str]:
+    """Keep names containing a keyword as a whole word (money_get, GiveGold), not inside another word (AgingOld)."""
     if not keywords:
         return []
-    rx = re.compile("|".join(re.escape(k) for k in keywords), re.I)
-    return [n for n in names if rx.search(n)][:limit]
+    wanted = {k.lower() for k in keywords} | {k.lower() + "s" for k in keywords}
+    return [n for n in names if _tokens(n) & wanted][:limit]
