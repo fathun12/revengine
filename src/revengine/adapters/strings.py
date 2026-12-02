@@ -34,7 +34,7 @@ def available() -> bool:
 
 def _valid_ip(text: str) -> bool:
     parts = [int(p) for p in text.split(".")]
-    looks_like_version = parts[2] == 0 and parts[3] == 0
+    looks_like_version = parts[3] == 0
     return all(p <= 255 for p in parts) and parts[0] != 0 and not looks_like_version
 
 
