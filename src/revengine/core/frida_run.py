@@ -136,7 +136,7 @@ def capture(process: str, js: str, label: str, seconds: float = 5) -> Report:
         raise ValueError(f"More than one process matches '{target}': pids {', '.join(str(p.pid) for p in found)}. Use a pid")
     proc = found[0]
     box = Collector()
-    state = {"detach": None}
+    state = {"detach": None, "early": None}
     session = script = None
     started = time.monotonic()
     try:
@@ -150,6 +150,7 @@ def capture(process: str, js: str, label: str, seconds: float = 5) -> Report:
                 time.sleep(0.1)
         except KeyboardInterrupt:
             pass
+        state["early"] = state["detach"]
     except Exception as exc:
         raise ValueError(f"Frida could not attach or load the script: {exc}") from exc
     finally:
@@ -164,7 +165,7 @@ def capture(process: str, js: str, label: str, seconds: float = 5) -> Report:
         f"Proses: {proc.name} (pid {proc.pid})",
         f"Skrip: {label}, diamati {elapsed:.1f} detik dari {seconds:g} detik yang diminta",
         f"Pesan: {box.total} diterima, {len(box.rows)} disimpan, {len(box.errors)} galat dari skrip",
-        f"Terlepas sendiri: {state['detach'] or 'tidak'}",
+        f"Terlepas sendiri sebelum waktu habis: {state['early'] or 'tidak'}",
         *box.call_summary(),
         *[f"Galat skrip: {e}" for e in box.errors[:5]],
     ]

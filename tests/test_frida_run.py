@@ -94,6 +94,16 @@ def test_capture_builds_report(monkeypatch):
     summary = report.sections[0].summary
     assert "Proses: Game.exe (pid 7)" in summary and "Panggilan: 2" in summary
     assert script.unloaded and session.detached
+    assert "Terlepas sendiri sebelum waktu habis: tidak" in summary
+
+
+def test_capture_reports_early_detach(monkeypatch):
+    script, session = _fake_frida(monkeypatch, [])
+    handlers = {}
+    session.on = lambda event, handler: handlers.update({event: handler})
+    script.load = lambda: handlers["detached"]("process-terminated")
+    report = frida_run.capture("game.exe", "js", "x", seconds=5)
+    assert "Terlepas sendiri sebelum waktu habis: process-terminated" in report.sections[0].summary
 
 
 def test_capture_unknown_process(monkeypatch):
