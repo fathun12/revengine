@@ -9,7 +9,7 @@ from mcp.server.fastmcp import FastMCP
 
 from revengine.adapters import source
 from revengine.cli.source_cli import _fetch
-from revengine.core import flow, query
+from revengine.core import blueprint, flow, query
 from revengine.core.doctor import run_checks
 from revengine.core.config import WORKSPACE
 from revengine.core.pipeline import analyze, save
@@ -161,6 +161,17 @@ def find_feature(target: str, feature: str) -> str:
         lines += [f"## {section.name}: {section.headline}", f"Evidence: {section.source}", f"Limit: {section.limit}", ""]
         lines += section.summary + [""] + section.detail[:100] + [""]
     return "\n".join(lines)
+
+
+@mcp.tool()
+def make_blueprint(target: str, feature: str) -> str:
+    """Build a blueprint for one feature of a source project (folder, .zip or GitHub URL).
+
+    Returns one markdown document: call flow, files and code evidence, limits, and
+    instructions for rebuilding a similar feature from scratch. Also saved under workspace/blueprints/.
+    """
+    path = blueprint.write(_resolve(target), feature)
+    return f"saved: {path}\n\n" + path.read_text(encoding="utf-8")
 
 
 @mcp.tool()
