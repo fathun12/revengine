@@ -11,6 +11,7 @@ from revengine.adapters import source
 from revengine.cli.source_cli import _fetch
 from revengine.core import blueprint, flow, query
 from revengine.core.doctor import run_checks
+from revengine.core.engines import describe, detect_game
 from revengine.core.config import WORKSPACE
 from revengine.core.pipeline import analyze, save
 
@@ -172,6 +173,16 @@ def make_blueprint(target: str, feature: str) -> str:
     """
     path = blueprint.write(_resolve(target), feature)
     return f"saved: {path}\n\n" + path.read_text(encoding="utf-8")
+
+
+@mcp.tool()
+def identify_game(folder: str) -> str:
+    """Identify the engine of a game folder (Unity Mono/IL2CPP, GameMaker YYC/VM, Unreal, Godot, Electron).
+
+    Read-only. Reports the evidence, installed mod frameworks, whether a revengine logger
+    exists for that engine, and where its runtime.log is if present.
+    """
+    return "\n".join(describe(detect_game(Path(folder.strip().strip('"')))))
 
 
 @mcp.tool()
