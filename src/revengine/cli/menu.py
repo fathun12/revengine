@@ -14,8 +14,8 @@ from rich.markup import escape
 from rich.table import Table
 
 from revengine import __version__
-from revengine.cli import doctor_cli, memscan_cli, source_cli
-from revengine.core import blueprint, flow, query
+from revengine.cli import doctor_cli, frida_cli, memscan_cli, source_cli
+from revengine.core import blueprint, flow, frida_run, query
 from revengine.core.config import WORKSPACE
 from revengine.core.detect import detect
 from revengine.core.pipeline import analyze, save
@@ -175,6 +175,59 @@ def _run_ask() -> None:
             console.print("[green]Jawaban sudah disalin. Tekan Ctrl+V di chat AI.[/green]")
 
 
+def _run_frida() -> None:
+    """Observe a running process with Frida: list processes, list modules, or trace one function."""
+    what = questionary.select(
+        "Mau lihat apa?",
+        choices=[
+            questionary.Choice("Daftar proses yang berjalan", "proses"),
+            questionary.Choice("Daftar modul satu proses", "modul"),
+            questionary.Choice("Jejak satu fungsi", "jejak"),
+            questionary.Choice("Kembali", "back"),
+        ],
+    ).ask()
+    if what in (None, "back"):
+        return
+    if what == "proses":
+        name_filter = (questionary.text("Filter nama (kosongkan untuk semua):").ask() or "").strip()
+        try:
+            console.print(escape("\n".join(frida_run.list_processes(name_filter))))
+        except Exception as exc:
+            console.print(f"[red]Gagal:[/red] {escape(str(exc))}")
+        return
+    process = (questionary.text("Nama proses atau PID:").ask() or "").strip()
+    if not process:
+        return
+    module = function = ""
+    if what == "jejak":
+        module = (questionary.text("Nama modul (contoh: USER32.dll):").ask() or "").strip()
+        function = (questionary.text("Nama ekspor atau 0xOFFSET:").ask() or "").strip()
+        if not module or not function:
+            return
+    seconds = (questionary.text("Berapa detik mengamati:", default="5").ask() or "5").strip()
+    if not seconds.isdigit():
+        console.print("[red]Jumlah detik harus berupa angka.[/red]")
+        return
+    console.print(escape(frida_cli.WARNING))
+    if not questionary.confirm("Proses ini single-player atau offline, tanpa anti-cheat?", default=False).ask():
+        console.print("Tidak ada yang dilakukan.")
+        return
+    try:
+        with console.status("Mengamati..."):
+            if what == "modul":
+                js, label = frida_run.script_for("modules"), "modules"
+            else:
+                js, label = frida_run.script_for("trace", module, function), f"trace {module} {function}"
+            report = frida_run.capture(process, js, label, int(seconds))
+            folder = save(report)
+    except Exception as exc:
+        console.print(f"[red]Gagal:[/red] {escape(str(exc))}")
+        return
+    _show_result(report, folder)
+    if (folder / "prompt.txt").is_file() and _copy_to_clipboard(folder / "prompt.txt"):
+        console.print("[green]Prompt Lanjutan sudah disalin. Tekan Ctrl+V di chat AI.[/green]")
+
+
 def main() -> None:
     console.print(f"[bold]revengine[/bold] [dim]v{__version__}[/dim]\n")
     report: Report | None = None
@@ -191,6 +244,7 @@ def main() -> None:
                     questionary.Choice("Riwayat investigasi", "history"),
                     questionary.Choice("Baca catatan runtime (RevengineLogger)", "runtime"),
                     questionary.Choice("Tanya fungsi (hasil analisis dalam Ghidra)", "ask"),
+                    questionary.Choice("Amati proses berjalan (Frida)", "frida"),
                     questionary.Choice("Keluar", "quit"),
                 ],
             ).ask()
@@ -202,6 +256,9 @@ def main() -> None:
                 continue
             if start == "ask":
                 _run_ask()
+                continue
+            if start == "frida":
+                _run_frida()
                 continue
             if start == "source":
                 _run_source()
