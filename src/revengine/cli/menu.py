@@ -15,7 +15,7 @@ from rich.table import Table
 
 from revengine import __version__
 from revengine.cli import doctor_cli, memscan_cli, source_cli
-from revengine.core import flow, query
+from revengine.core import blueprint, flow, query
 from revengine.core.config import WORKSPACE
 from revengine.core.detect import detect
 from revengine.core.pipeline import analyze, save
@@ -130,7 +130,12 @@ def _run_source() -> None:
             report.sections += flow.feature_sections(root, term)
         folder = save(report)
     _show_result(report, folder)
-    if _copy_to_clipboard(folder / "prompt.txt"):
+    if term:
+        plan = blueprint.write(root, term)
+        console.print(f"Cetak biru: {escape(str(plan))}")
+        if _copy_to_clipboard(plan):
+            console.print("Cetak biru sudah disalin. Tekan Ctrl+V di chat AI.")
+    elif _copy_to_clipboard(folder / "prompt.txt"):
         console.print("Prompt Lanjutan sudah disalin. Tekan Ctrl+V di chat AI.")
 
 
