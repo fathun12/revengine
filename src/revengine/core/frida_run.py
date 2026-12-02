@@ -53,6 +53,24 @@ def script_for(kind: str, module: str = "", target: str = "") -> str:
     return TRACE_JS % {"module": json.dumps(module), "symbol": json.dumps(symbol), "offset": offset}
 
 
+BLOCKED_JS = re.compile(
+    r"Interceptor\s*\.\s*(replace|revert|flush)|Memory\s*\.\s*(patch|protect|alloc\w*|copy)"
+    r"|\.\s*write\w*\s*\(|NativeFunction|NativeCallback|\.\s*writeBytes"
+)
+
+
+def script_from_file(path: str) -> str:
+    """Read a user-made Frida script. Refuses scripts that can change the process (revengine only observes)."""
+    file = Path(path.strip().strip('"'))
+    if not file.is_file():
+        raise ValueError(f"File skrip tidak ditemukan: {file}")
+    js = file.read_text(encoding="utf-8-sig")
+    hit = BLOCKED_JS.search(js)
+    if hit:
+        raise ValueError(f"Skrip ditolak: memuat '{hit.group(0).strip()}' yang bisa mengubah proses. revengine hanya mengamati.")
+    return js
+
+
 class Collector:
     """Receives Frida messages: keeps a capped list, counts every call, remembers what it dropped."""
 

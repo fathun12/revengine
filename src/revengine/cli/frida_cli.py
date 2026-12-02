@@ -4,12 +4,14 @@ Usage:
   python -m revengine.cli.frida_cli proses [filter]
   python -m revengine.cli.frida_cli modul <process name or pid> [seconds]
   python -m revengine.cli.frida_cli spawn <path to .exe> [seconds]
+  python -m revengine.cli.frida_cli skrip <process, pid, or .exe path> <file.js> [seconds] [spawn]
   python -m revengine.cli.frida_cli jejak <process> <module> <export name or 0xOFFSET> [seconds]
 """
 
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from revengine.core import frida_run
 from revengine.core.pipeline import save
@@ -51,6 +53,14 @@ def main() -> None:
             _run(args[1], frida_run.script_for("modules"), "modules", _seconds(args, 2))
         elif args[:1] == ["spawn"] and len(args) in (2, 3):
             _run(args[1], frida_run.script_for("modules"), "modules (spawn)", _seconds(args, 2), spawn=True)
+        elif args[:1] == ["skrip"] and len(args) >= 3:
+            spawn = args[-1] == "spawn"
+            rest = args[:-1] if spawn else args
+            if len(rest) not in (3, 4):
+                print(__doc__)
+                return
+            js = frida_run.script_from_file(rest[2])
+            _run(rest[1], js, f"skrip {Path(rest[2]).name}", _seconds(rest, 3), spawn)
         elif args[:1] == ["jejak"] and len(args) in (4, 5):
             _run(args[1], frida_run.script_for("trace", args[2], args[3]), f"trace {args[2]} {args[3]}", _seconds(args, 4))
         else:
