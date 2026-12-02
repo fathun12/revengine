@@ -166,7 +166,7 @@ def _readme(root: Path) -> list[str]:
         p = root / name
         if p.is_file():
             lines = [ln.strip() for ln in p.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip()]
-            plain = [ln for ln in lines if not ln.startswith(("<", "![", "|", "```")) and len(LINK_RX.sub("", ln).strip(" ·|-*#")) >= 15]
+            plain = [ln for ln in lines if not ln.startswith(("<", "![", "[![", "|", "```")) and len(LINK_RX.sub("", ln).strip(" ·|-*#")) >= 15]
             return plain[:4]
     return []
 
