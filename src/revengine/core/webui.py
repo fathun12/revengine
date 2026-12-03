@@ -221,6 +221,13 @@ class _Cdp:
         self.ws = websocket.create_connection(url, timeout=CALL_TIMEOUT, suppress_origin=True)
         self.n = 0
         self.events: list[str] = []
+        self.status = 0
+
+    def _note(self, msg) -> None:
+        self.events.append(msg["method"])
+        p = msg.get("params") or {}
+        if msg["method"] == "Network.responseReceived" and p.get("type") == "Document" and not self.status:
+            self.status = int((p.get("response") or {}).get("status") or 0)
 
     def _read(self, timeout: float):
         self.ws.settimeout(timeout)
@@ -242,14 +249,14 @@ class _Cdp:
                     raise RuntimeError(f"{method}: {msg['error'].get('message')}")
                 return msg.get("result", {})
             if "method" in msg:
-                self.events.append(msg["method"])
+                self._note(msg)
 
     def wait(self, event: str, seconds: float) -> bool:
         end = time.time() + seconds
         while event not in self.events and time.time() < end:
             msg = self._read(0.5)
             if msg and "method" in msg:
-                self.events.append(msg["method"])
+                self._note(msg)
         return event in self.events
 
     def js(self, expression: str):
@@ -310,6 +317,10 @@ def capture(url: str, allow_local: bool = False, settle: float = 1.5) -> tuple[R
     try:
         cdp = _Cdp(_target_ws(port))
         cdp.call("Page.enable")
+        cdp.call("Network.enable")
+        ua = cdp.call("Browser.getVersion").get("userAgent", "").replace("Headless", "")
+        if ua:
+            cdp.call("Emulation.setUserAgentOverride", userAgent=ua)
         cdp.call("Emulation.setDeviceMetricsOverride", width=1366, height=768, deviceScaleFactor=1, mobile=False)
         try:
             cdp.call("Browser.setDownloadBehavior", behavior="deny")
@@ -318,7 +329,9 @@ def capture(url: str, allow_local: bool = False, settle: float = 1.5) -> tuple[R
         cdp.call("Page.addScriptToEvaluateOnNewDocument", source=HOOK)
         nav = cdp.call("Page.navigate", url=url)
         if nav.get("errorText"):
-            raise ValueError(f"Browser gagal membuka halaman: {nav['errorText']}")
+            cdp.wait("Page.loadEventFired", 1)
+            code = f" (HTTP {cdp.status})" if cdp.status else ""
+            raise ValueError(f"Browser gagal membuka halaman: {nav['errorText']}{code}")
         cdp.wait("Page.loadEventFired", LOAD_TIMEOUT)
         time.sleep(settle)
         cdp.js(DEFS)
