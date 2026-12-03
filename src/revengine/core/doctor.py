@@ -15,7 +15,7 @@ TOOLS_DIR = PROJECT_ROOT / "tools"
 
 LIBS = {
     "rich": "rich", "questionary": "questionary", "pefile": "pefile",
-    "brotli": "brotli", "dnfile": "dnfile", "mcp": "mcp<2", "frida": "frida",
+    "brotli": "brotli", "dnfile": "dnfile", "mcp": "mcp<2", "frida": "frida", "capstone": "capstone",
 }
 
 

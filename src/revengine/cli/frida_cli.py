@@ -6,6 +6,7 @@ Usage:
   python -m revengine.cli.frida_cli spawn <path to .exe> [seconds]
   python -m revengine.cli.frida_cli skrip <process, pid, or .exe path> <file.js> [seconds] [spawn]
   python -m revengine.cli.frida_cli jejak <process> <module> <export name or 0xOFFSET> [seconds]
+  python -m revengine.cli.frida_cli pantau <process or pid> <0xADDRESS> [size 1/2/4/8] [seconds]
 """
 
 from __future__ import annotations
@@ -61,6 +62,12 @@ def main() -> None:
                 return
             js = frida_run.script_from_file(rest[2])
             _run(rest[1], js, f"skrip {Path(rest[2]).name}", _seconds(rest, 3), spawn)
+        elif args[:1] == ["pantau"] and len(args) in (3, 4, 5):
+            if len(args) > 3 and not args[3].isdigit():
+                raise ValueError("Ukuran harus berupa angka (1, 2, 4, atau 8)")
+            size = int(args[3]) if len(args) > 3 else 8
+            seconds = _seconds(args, 4)
+            _run(args[1], frida_run.watch_script(args[2], size, seconds), f"watch {args[2]}", seconds)
         elif args[:1] == ["jejak"] and len(args) in (4, 5):
             _run(args[1], frida_run.script_for("trace", args[2], args[3]), f"trace {args[2]} {args[3]}", _seconds(args, 4))
         else:

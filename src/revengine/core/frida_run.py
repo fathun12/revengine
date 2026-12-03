@@ -53,6 +53,57 @@ def script_for(kind: str, module: str = "", target: str = "") -> str:
     return TRACE_JS % {"module": json.dumps(module), "symbol": json.dumps(symbol), "offset": offset}
 
 
+WATCH_JS = """
+const target = ptr(%(address)s);
+const size = %(size)d;
+const chains = {};
+const watched = [];
+let total = 0, failed = 0;
+function rel(a) { const m = Process.findModuleByAddress(a); return m ? m.name + '+0x' + a.sub(m.base).toString(16) : a.toString(); }
+function hex(n) {
+  try {
+    const b = new Uint8Array(target.readByteArray(n));
+    let s = '';
+    for (let i = 0; i < b.length; i++) s += ('0' + b[i].toString(16)).slice(-2);
+    return s;
+  } catch (e) { return '?'; }
+}
+const before = hex(size);
+Process.setExceptionHandler(function (details) {
+  if (details.type === 'single-step' || details.type === 'breakpoint') {
+    total++;
+    let key = '?';
+    try { key = Thread.backtrace(details.context, Backtracer.ACCURATE).slice(0, 8).map(rel).join(' < '); } catch (e) {}
+    chains[key] = (chains[key] || 0) + 1;
+    return true;
+  }
+  return false;
+});
+Process.enumerateThreads().forEach(function (t) {
+  try { t.setHardwareWatchpoint(0, target, size, 'w'); watched.push(t); } catch (e) { failed++; }
+});
+send({kind: 'info', alamat: target.toString(), thread_terpasang: watched.length, thread_gagal: failed, nilai_awal_hex: before});
+setTimeout(function () {
+  watched.forEach(function (t) { try { t.unsetHardwareWatchpoint(0); } catch (e) {} });
+  send({kind: 'ringkasan', tulisan: total, rantai_berbeda: Object.keys(chains).length, nilai_akhir_hex: hex(size)});
+  Object.keys(chains).sort(function (a, b) { return chains[b] - chains[a]; }).slice(0, 12).forEach(function (k) {
+    send({kind: 'rantai', jumlah: chains[k], dari: k});
+  });
+}, %(ms)d);
+"""
+
+
+def watch_script(address: str, size: int = 8, seconds: float = 5) -> str:
+    """Template: record which code writes to one memory address (hardware watchpoint, observation only)."""
+    address = address.strip()
+    if not re.fullmatch(r"0[xX][0-9a-fA-F]{1,16}", address):
+        raise ValueError("Alamat harus berupa angka heks, contoh 0x23C520B6600")
+    if size not in (1, 2, 4, 8):
+        raise ValueError("Ukuran harus 1, 2, 4, atau 8 byte")
+    ms = max(300, int(float(seconds) * 1000) - 700)
+    return WATCH_JS % {"address": json.dumps(address), "size": size, "ms": ms}
+
+
 BLOCKED_JS = re.compile(
     r"Interceptor\s*\.\s*(replace|revert|flush)|Memory\s*\.\s*(patch|protect|alloc\w*|copy)"
     r"|\.\s*write\w*\s*\(|NativeFunction|NativeCallback|\.\s*writeBytes"

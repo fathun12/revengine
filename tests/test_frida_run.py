@@ -110,3 +110,63 @@ def test_capture_unknown_process(monkeypatch):
     _fake_frida(monkeypatch, [])
     with pytest.raises(ValueError):
         frida_run.capture("nope.exe", "js", "x", seconds=0.1)
+
+
+def test_watch_script():
+    js = frida_run.watch_script("0x23C520B6600", 8, 5)
+    assert 'ptr("0x23C520B6600")' in js and "const size = 8;" in js and "setHardwareWatchpoint" in js
+    assert "}, 4300);" in js
+    for bad in (("23C520B6600", 8), ("0xZZ", 8), ("0x10", 3)):
+        with pytest.raises(ValueError):
+            frida_run.watch_script(*bad)
+
+
+def test_script_from_file(tmp_path):
+    ok = tmp_path / "ok.js"
+    ok.write_text("send(1);", encoding="utf-8")
+    assert frida_run.script_from_file(f'"{ok}"') == "send(1);"
+    bad = tmp_path / "bad.js"
+    bad.write_text("Memory.protect(a, 1, 'rwx');", encoding="utf-8")
+    with pytest.raises(ValueError):
+        frida_run.script_from_file(str(bad))
+    with pytest.raises(ValueError):
+        frida_run.script_from_file(str(tmp_path / "none.js"))
+    watch = tmp_path / "watch.js"
+    watch.write_text(frida_run.watch_script("0x1000", 4, 5), encoding="utf-8")
+    assert "setHardwareWatchpoint" in frida_run.script_from_file(str(watch))
+
+
+class SpawnDevice(FakeDevice):
+    def __init__(self, session):
+        super().__init__(session)
+        self.calls = []
+
+    def spawn(self, argv):
+        self.calls.append(("spawn", argv))
+        return 7
+
+    def resume(self, pid):
+        self.calls.append(("resume", pid))
+
+    def kill(self, pid):
+        self.calls.append(("kill", pid))
+
+
+def test_capture_spawn(monkeypatch, tmp_path):
+    exe = tmp_path / "Game.exe"
+    exe.write_bytes(b"MZ")
+    script = FakeScript([_call("0x1")])
+    session = FakeSession(script)
+    device = SpawnDevice(session)
+    module = types.SimpleNamespace(__version__="0.0-test", get_local_device=lambda: device)
+    monkeypatch.setitem(sys.modules, "frida", module)
+    report = frida_run.capture(str(exe), "js", "modules (spawn)", seconds=0.1, spawn=True)
+    assert device.calls == [("spawn", [str(exe)]), ("resume", 7), ("kill", 7)]
+    assert "Proses: Game.exe (pid 7)" in report.sections[0].summary
+    assert script.unloaded and session.detached
+
+
+def test_capture_spawn_missing_file(monkeypatch, tmp_path):
+    _fake_frida(monkeypatch, [])
+    with pytest.raises(ValueError):
+        frida_run.capture(str(tmp_path / "none.exe"), "js", "x", seconds=0.1, spawn=True)
