@@ -284,9 +284,14 @@ DEFS = r"""
       host = big[0];
     }
     const secList = [...kidsOf(host), ...side].sort((a, b) => yOf(a) - yOf(b));
+    const isFG = (cx) => cx.display.indexOf('grid') >= 0 || cx.display.indexOf('flex') >= 0;
+    const lay = (x) => { const cx = getComputedStyle(x); const g = cx.display.indexOf('grid') >= 0; return (g ? 'grid ' + cx.gridTemplateColumns.split(' ').length + ' kolom' : 'flex ' + cx.flexDirection) + ', ' + kidsOf(x).length + ' anak, gap ' + cx.rowGap + '/' + cx.columnGap + ', rata ' + cx.justifyContent + '/' + cx.alignItems + (cx.maxWidth !== 'none' ? ', lebar maks ' + cx.maxWidth : ''); };
+    const cntIn = (e, s) => [...e.querySelectorAll(s)].slice(0, 500).filter(seeable).length;
     for (const e of secList.slice(0, 40)) {
       const r = e.getBoundingClientRect(), c = getComputedStyle(e), h = e.querySelector('h1,h2,h3');
-      out.sections.push(sel(e) + ' | tinggi ' + Math.round(r.height) + 'px | y ' + Math.round(r.top + window.scrollY) + ' | display ' + c.display + (c.position !== 'static' ? ' ' + c.position : '') + ' | latar ' + bgOf(c) + ' | padding ' + c.paddingTop + ' ' + c.paddingLeft + ' | anak ' + e.children.length + (h ? ' | judul "' + txt(h).slice(0, 50) + '"' : ''));
+      out.sections.push(sel(e) + ' | tinggi ' + Math.round(r.height) + 'px | y ' + Math.round(r.top + window.scrollY) + ' | display ' + c.display + (c.position !== 'static' ? ' ' + c.position : '') + ' | latar ' + bgOf(c) + ' | padding ' + c.paddingTop + ' ' + c.paddingLeft + ' | anak ' + e.children.length + (h ? ' | judul "' + txt(h).slice(0, 50) + '"' : '')
+        + ' | isi judul ' + cntIn(e, 'h1,h2,h3') + ', paragraf ' + cntIn(e, 'p') + ', gambar ' + cntIn(e, 'img,picture,video,svg,canvas') + ', tombol ' + cntIn(e, 'button,[role="button"]') + ', tautan ' + cntIn(e, 'a')
+        + (() => { const inner = [e, ...e.querySelectorAll('*')].slice(0, 400).find((x) => isFG(getComputedStyle(x)) && kidsOf(x).length >= 2); return inner ? ' | tata letak ' + lay(inner) : ''; })());
     }
     for (const t of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'a', 'button', 'li', 'label', 'small']) {
       const g = new Map();
