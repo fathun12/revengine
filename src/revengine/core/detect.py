@@ -34,6 +34,7 @@ class Kind(Enum):
     AR = "Arsip AR atau paket Debian (.deb)"
     GODOT_PCK = "Paket game Godot (.pck)"
     LNK = "Pintasan Windows (.lnk)"
+    BEAM = "Modul Erlang (.beam)"
     ZIP = "Arsip ZIP biasa"
     SOURCE_DIR = "Folder proyek kode sumber"
     UNKNOWN = "Tidak dikenali"
@@ -126,6 +127,8 @@ def _blob(head: bytes, path: Path) -> Kind | None:
         return Kind.AR
     if head[:6] == b"RSRC\r\n" and head[12:16] == b"LBVW":
         return Kind.LABVIEW
+    if head.startswith(b"FOR1") and head[8:12] == b"BEAM":
+        return Kind.BEAM
     if head.startswith(b"GDPC"):
         return Kind.GODOT_PCK
     if head.startswith(b"L\x00\x00\x00\x01\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46"):

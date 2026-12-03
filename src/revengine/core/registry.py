@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from revengine.adapters import apksig, archive, deno, dotnet, dwarf, electron, electronfuse, elf, entrydisasm, firmware, flutter, gamemaker, ghidra, go, godotpck, hardening, il2cpp, ilspy, jadx, kernelmod, labview, lnk, macho, model, netcap, pe, pecert, pyc, pyinstaller, runtime, rust, source, sqlite, strings, tauri, wasm, yarascan
+from revengine.adapters import apksig, archive, beam, deb, deno, dotnet, dwarf, electron, electronfuse, elf, entrydisasm, firmware, flutter, gamemaker, ghidra, go, godotpck, hardening, il2cpp, ilspy, jadx, kernelmod, labview, lnk, macho, model, netcap, nupkg, ocilayout, pe, pecert, pyc, pyinstaller, runtime, rust, source, sqlite, strings, tauri, vsix, wasm, yarascan
 from revengine.core.detect import Kind
 
 PLAN: dict[Kind, list[ModuleType]] = {
@@ -16,7 +16,7 @@ PLAN: dict[Kind, list[ModuleType]] = {
     Kind.DEX: [strings],
     Kind.PYC: [pyc, strings],
     Kind.RUNTIME_LOG: [runtime],
-    Kind.SOURCE_DIR: [source],
+    Kind.SOURCE_DIR: [source, ocilayout],
     Kind.MACHO: [macho, hardening, entrydisasm, go, rust, electronfuse, yarascan, strings],
     Kind.SQLITE: [sqlite],
     Kind.WASM: [wasm, strings],
@@ -25,8 +25,9 @@ PLAN: dict[Kind, list[ModuleType]] = {
     Kind.IL2CPP_META: [il2cpp],
     Kind.LABVIEW: [labview, strings],
     Kind.TAR: [archive],
-    Kind.AR: [archive],
-    Kind.ZIP: [archive],
+    Kind.AR: [archive, deb],
+    Kind.ZIP: [archive, nupkg, vsix],
+    Kind.BEAM: [beam, strings],
     Kind.JAR: [archive],
     Kind.GODOT_PCK: [godotpck],
     Kind.LNK: [lnk],
