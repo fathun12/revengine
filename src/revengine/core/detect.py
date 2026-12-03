@@ -35,6 +35,8 @@ class Kind(Enum):
     GODOT_PCK = "Paket game Godot (.pck)"
     LNK = "Pintasan Windows (.lnk)"
     BEAM = "Modul Erlang (.beam)"
+    IPS = "Laporan crash Apple (.ips)"
+    IMAGE4 = "Kontainer Apple Image4 (.im4p, .img4, .im4m)"
     ZIP = "Arsip ZIP biasa"
     SOURCE_DIR = "Folder proyek kode sumber"
     UNKNOWN = "Tidak dikenali"
@@ -50,7 +52,7 @@ def detect(path: str | Path) -> Kind:
     with path.open("rb") as f:
         head = f.read(HEAD_SIZE)
 
-    kind = _pe(head) or _elf(head) or _macho(head) or _pcap(head) or _firmware(head) or _har(head) or _sqlite(head) or _blob(head, path)
+    kind = _pe(head) or _elf(head) or _macho(head) or _pcap(head) or _firmware(head) or _har(head) or _sqlite(head) or _ips(head) or _image4(head) or _blob(head, path)
     if kind:
         return kind
     if head.startswith(b"dex\n"):
@@ -112,6 +114,20 @@ def _har(head: bytes) -> Kind | None:
 
 def _sqlite(head: bytes) -> Kind | None:
     return Kind.SQLITE if head.startswith(b"SQLite format 3\x00") else None
+
+
+def _ips(head: bytes) -> Kind | None:
+    text = head.lstrip(b"\xef\xbb\xbf")
+    end = text.find(b"\n")
+    first = text[:end] if end > 0 else b""
+    return Kind.IPS if first.startswith(b"{") and b'"bug_type"' in first else None
+
+
+def _image4(head: bytes) -> Kind | None:
+    if len(head) < 16 or head[0] != 0x30:
+        return None
+    pos = 2 + (head[1] & 0x7F if head[1] & 0x80 else 0)
+    return Kind.IMAGE4 if head[pos : pos + 6] in (b"\x16\x04IM4P", b"\x16\x04IMG4", b"\x16\x04IM4M") else None
 
 
 def _blob(head: bytes, path: Path) -> Kind | None:

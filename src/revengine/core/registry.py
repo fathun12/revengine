@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import ModuleType
 
 from revengine.adapters import apksig, archive, beam, deb, deno, dotnet, dwarf, electron, electronfuse, elf, entrydisasm, firmware, flutter, gamemaker, ghidra, go, godotpck, hardening, il2cpp, ilspy, jadx, kernelmod, labview, lnk, macho, model, netcap, nupkg, ocilayout, pe, pecert, pyc, pyinstaller, runtime, rust, source, sqlite, strings, tauri, vsix, wasm, yarascan
+from revengine.adapters import appleips, elfnotes, image4
 from revengine.core.detect import Kind
 
 PLAN: dict[Kind, list[ModuleType]] = {
@@ -12,7 +13,7 @@ PLAN: dict[Kind, list[ModuleType]] = {
     Kind.ASAR: [electron],
     Kind.PE_DLL: [pe, pecert, hardening, entrydisasm, go, dotnet, yarascan, strings],
     Kind.APK: [apksig, jadx, flutter],
-    Kind.ELF: [elf, hardening, entrydisasm, dwarf, kernelmod, pyinstaller, go, rust, electronfuse, godotpck, deno, flutter, yarascan, strings],
+    Kind.ELF: [elf, elfnotes, hardening, entrydisasm, dwarf, kernelmod, pyinstaller, go, rust, electronfuse, godotpck, deno, flutter, yarascan, strings],
     Kind.DEX: [strings],
     Kind.PYC: [pyc, strings],
     Kind.RUNTIME_LOG: [runtime],
@@ -34,6 +35,8 @@ PLAN: dict[Kind, list[ModuleType]] = {
     Kind.FIRMWARE: [firmware, strings],
     Kind.HAR: [netcap],
     Kind.PCAP: [netcap],
+    Kind.IPS: [appleips],
+    Kind.IMAGE4: [image4, strings],
     Kind.UNKNOWN: [strings],
 }
 
