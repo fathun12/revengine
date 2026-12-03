@@ -29,7 +29,7 @@ from revengine.core.report import Report, Section
 WARNING = (
     "Halaman akan DIBUKA di browser tanpa tampilan (Edge/Chrome). JavaScript milik situs ikut berjalan "
     "dan halaman digulir otomatis; kursor digerakkan ke beberapa elemen (hover). Tidak ada klik atau pengisian form. "
-    "Mode banyak halaman: satu domain, maksimal 20 halaman, robots.txt dihormati. Pakai hanya untuk situs yang boleh kamu analisis."
+    "Mode banyak halaman: satu domain, maksimal 1000 halaman, robots.txt dihormati. Pakai hanya untuk situs yang boleh kamu analisis."
 )
 CALL_TIMEOUT = 120
 LOAD_TIMEOUT = 30
