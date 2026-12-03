@@ -29,6 +29,7 @@ class Kind(Enum):
     GGUF = "Model AI (GGUF)"
     SAFETENSORS = "Model AI (safetensors)"
     IL2CPP_META = "Metadata Unity IL2CPP (global-metadata.dat)"
+    LABVIEW = "File LabVIEW (.vi, .ctl, .llb)"
     TAR = "Arsip TAR"
     AR = "Arsip AR atau paket Debian (.deb)"
     GODOT_PCK = "Paket game Godot (.pck)"
@@ -123,6 +124,8 @@ def _blob(head: bytes, path: Path) -> Kind | None:
         return Kind.TAR
     if head.startswith(b"!<arch>\n"):
         return Kind.AR
+    if head[:6] == b"RSRC\r\n" and head[12:16] == b"LBVW":
+        return Kind.LABVIEW
     if head.startswith(b"GDPC"):
         return Kind.GODOT_PCK
     if head.startswith(b"L\x00\x00\x00\x01\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46"):

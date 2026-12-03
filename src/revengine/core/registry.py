@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from revengine.adapters import apksig, archive, deno, dotnet, dwarf, electron, electronfuse, elf, entrydisasm, firmware, flutter, gamemaker, ghidra, go, godotpck, hardening, il2cpp, ilspy, jadx, kernelmod, lnk, macho, model, netcap, pe, pecert, pyc, pyinstaller, runtime, rust, source, sqlite, strings, tauri, wasm
+from revengine.adapters import apksig, archive, deno, dotnet, dwarf, electron, electronfuse, elf, entrydisasm, firmware, flutter, gamemaker, ghidra, go, godotpck, hardening, il2cpp, ilspy, jadx, kernelmod, labview, lnk, macho, model, netcap, pe, pecert, pyc, pyinstaller, runtime, rust, source, sqlite, strings, tauri, wasm
 from revengine.core.detect import Kind
 
 PLAN: dict[Kind, list[ModuleType]] = {
-    Kind.PE_EXE: [pe, pecert, hardening, entrydisasm, pyinstaller, go, rust, dotnet, tauri, electron, electronfuse, gamemaker, godotpck, deno, flutter, strings],
+    Kind.PE_EXE: [pe, pecert, hardening, entrydisasm, pyinstaller, go, rust, dotnet, tauri, electron, electronfuse, gamemaker, godotpck, deno, flutter, labview, strings],
     Kind.ASAR: [electron],
     Kind.PE_DLL: [pe, pecert, hardening, entrydisasm, go, dotnet, strings],
     Kind.APK: [apksig, jadx, flutter],
@@ -23,6 +23,7 @@ PLAN: dict[Kind, list[ModuleType]] = {
     Kind.GGUF: [model],
     Kind.SAFETENSORS: [model],
     Kind.IL2CPP_META: [il2cpp],
+    Kind.LABVIEW: [labview, strings],
     Kind.TAR: [archive],
     Kind.AR: [archive],
     Kind.ZIP: [archive],
