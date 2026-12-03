@@ -4,20 +4,20 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from revengine.adapters import apksig, archive, deno, dotnet, dwarf, electron, electronfuse, elf, entrydisasm, firmware, flutter, gamemaker, ghidra, go, godotpck, hardening, il2cpp, ilspy, jadx, kernelmod, labview, lnk, macho, model, netcap, pe, pecert, pyc, pyinstaller, runtime, rust, source, sqlite, strings, tauri, wasm
+from revengine.adapters import apksig, archive, deno, dotnet, dwarf, electron, electronfuse, elf, entrydisasm, firmware, flutter, gamemaker, ghidra, go, godotpck, hardening, il2cpp, ilspy, jadx, kernelmod, labview, lnk, macho, model, netcap, pe, pecert, pyc, pyinstaller, runtime, rust, source, sqlite, strings, tauri, wasm, yarascan
 from revengine.core.detect import Kind
 
 PLAN: dict[Kind, list[ModuleType]] = {
-    Kind.PE_EXE: [pe, pecert, hardening, entrydisasm, pyinstaller, go, rust, dotnet, tauri, electron, electronfuse, gamemaker, godotpck, deno, flutter, labview, strings],
+    Kind.PE_EXE: [pe, pecert, hardening, entrydisasm, pyinstaller, go, rust, dotnet, tauri, electron, electronfuse, gamemaker, godotpck, deno, flutter, labview, yarascan, strings],
     Kind.ASAR: [electron],
-    Kind.PE_DLL: [pe, pecert, hardening, entrydisasm, go, dotnet, strings],
+    Kind.PE_DLL: [pe, pecert, hardening, entrydisasm, go, dotnet, yarascan, strings],
     Kind.APK: [apksig, jadx, flutter],
-    Kind.ELF: [elf, hardening, entrydisasm, dwarf, kernelmod, pyinstaller, go, rust, electronfuse, godotpck, deno, flutter, strings],
+    Kind.ELF: [elf, hardening, entrydisasm, dwarf, kernelmod, pyinstaller, go, rust, electronfuse, godotpck, deno, flutter, yarascan, strings],
     Kind.DEX: [strings],
     Kind.PYC: [pyc, strings],
     Kind.RUNTIME_LOG: [runtime],
     Kind.SOURCE_DIR: [source],
-    Kind.MACHO: [macho, hardening, entrydisasm, go, rust, electronfuse, strings],
+    Kind.MACHO: [macho, hardening, entrydisasm, go, rust, electronfuse, yarascan, strings],
     Kind.SQLITE: [sqlite],
     Kind.WASM: [wasm, strings],
     Kind.GGUF: [model],

@@ -7,7 +7,7 @@ name = "revengine"
 dynamic = ["version"]
 description = "Automated binary analysis engine with CLI and MCP front-ends"
 requires-python = ">=3.10"
-dependencies = ["rich", "questionary", "pefile", "mcp<2", "brotli", "dnfile", "frida", "capstone"]
+dependencies = ["rich", "questionary", "pefile", "mcp<2", "brotli", "dnfile", "frida", "capstone", "yara-python"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
