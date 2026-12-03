@@ -174,8 +174,10 @@ DEFS = r"""
       if (cs.display.indexOf('grid') >= 0) layout.grid++;
       if (cs.position === 'fixed') layout.fixed++;
       if (cs.position === 'sticky') layout.sticky++;
-      const maybe = parseFloat(cs.opacity) < 0.99 || cs.visibility === 'hidden' || cs.transform !== 'none' || cs.filter !== 'none' || cs.clipPath !== 'none' || hint.test(clsOf(e));
-      if (maybe && tracked.length < 800) {
+      const tprop = /(^|,\s*)(all|opacity|transform|visibility|filter|clip-path)\s*(,|$)/.test(cs.transitionProperty);
+      const moving = (tprop && cs.transitionDuration.split(',').some((x) => parseFloat(x) > 0)) || (cs.animationName !== 'none' && cs.animationIterationCount.indexOf('infinite') < 0) || (cs.animationTimeline && cs.animationTimeline !== 'auto');
+      const maybe = parseFloat(cs.opacity) < 0.99 || cs.visibility === 'hidden' || cs.transform !== 'none' || cs.filter !== 'none' || cs.clipPath !== 'none' || hint.test(clsOf(e)) || moving;
+      if (maybe && tracked.length < 1500) {
         const r = e.getBoundingClientRect();
         if (r.width >= 8 && r.height >= 8) { const s0 = snap(e); tracked.push({ e, s0, last: key(s0), cur: s0, cls0: clsOf(e), changes: 0, first: -1 }); }
       }
@@ -338,11 +340,11 @@ def _hover_rules(texts: list[str]) -> list[str]:
     for text in texts:
         for m in HOVER_RE.finditer(COMMENT_RE.sub("", text)):
             sel = re.sub(r"\s+", " ", m.group(1)).strip()
-            body = re.sub(r"\s+", " ", m.group(2)).strip()
+            body = re.sub(r"\s+", " ", re.sub(r"url\([^)]*\)", "url(...)", m.group(2))).strip()
             if not body or (sel, body) in seen:
                 continue
             seen.add((sel, body))
-            out.append(f"{sel[:100]} {{ {body[:140]} }}")
+            out.append(f"{sel[:100]} {{ {_short(body, 300)} }}")
             if len(out) >= 120:
                 return out
     return out

@@ -50,6 +50,12 @@ def test_hover_rules():
     assert len(rules) == 2 and rules[0].startswith(".btn:hover") and "width:100%" in rules[1]
 
 
+def test_hover_rules_strip_url_and_keep_long_body():
+    css = ".a:hover{background:url(data:image/png;base64," + "A" * 500 + ") no-repeat;opacity:.5}"
+    rules = webui._hover_rules([css])
+    assert len(rules) == 1 and "base64" not in rules[0] and "url(...)" in rules[0] and "opacity:.5" in rules[0]
+
+
 def test_hover_rules_in_report():
     prep = dict(PREP, hoverRules=[".btn:hover { opacity:.8 }"])
     report = webui.build_report("https://example.com/a", prep, STEPS, FINAL, [], [])
