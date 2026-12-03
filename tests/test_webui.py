@@ -114,3 +114,9 @@ def test_tab_focus_in_structure():
     text = "\n".join(sec.summary)
     assert "Fokus lewat tombol Tab: 12" in text and "x9 dari 12" in text
     assert any(d.startswith("Urutan Tab | a.nav") for d in sec.detail)
+
+def test_hover_pseudo_in_report():
+    hov = [{"sel": "a.nav", "changed": {}, "pseudo": {"::after": {"width": ["0px", "100%"]}}, "transition": "all 0.3s"}]
+    report = webui.build_report("https://example.com/a", PREP, STEPS, FINAL, [], hov)
+    sec = next(s for s in report.sections if s.name == "Efek hover")
+    assert sec.headline.startswith("1 dari 1") and any("::after width 0px→100%" in line for line in sec.summary)

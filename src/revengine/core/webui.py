@@ -243,7 +243,7 @@ DEFS = r"""
       if (!hit || !(e === hit || e.contains(hit))) continue;
       seen.add(s);
       const ms = (v) => v.split(',').map((q) => (parseFloat(q) || 0) * (q.trim().endsWith('ms') ? 1 : 1000));
-      const dur = Math.max(...ms(cs.transitionDuration)), dly = Math.max(...ms(cs.transitionDelay));
+      const dur = Math.max(...ms(cs.transitionDuration), ...['::before', '::after'].map((q) => Math.max(...ms(getComputedStyle(e, q).transitionDuration)))), dly = Math.max(...ms(cs.transitionDelay));
       const interest = (cs.cursor === 'pointer' ? 2 : 0) + (dur > 0 ? 2 : 0) + (/^(A|BUTTON|SUMMARY)$/.test(e.tagName) ? 1 : 0);
       if (interest > 0) pool.push({ e, s, x, y, b: null, interest, ms: dur + dly, band: Math.min(3, Math.floor(y / (innerHeight / 4))) });
     }
@@ -257,11 +257,26 @@ DEFS = r"""
     }
     return JSON.stringify(hov.map((h, i) => ({ i, s: h.s, x: h.x, y: h.y, wait: Math.min(Math.round(h.ms) + 200, 1700) })));
   };
-  window.__rvHoverBefore = (i) => { hov[i].b = HS(hov[i].e); return 'ok'; };
+  const PK = ['opacity', 'transform', 'width', 'height', 'background', 'color', 'shadow', 'left', 'top'];
+  const PS = (e, p) => {
+    const c = getComputedStyle(e, p);
+    if (!c.content || c.content === 'none' || c.content === 'normal') return null;
+    return { opacity: c.opacity, transform: c.transform, width: c.width, height: c.height, background: c.backgroundColor, color: c.color, shadow: c.boxShadow, left: c.left, top: c.top };
+  };
+  window.__rvHoverBefore = (i) => { hov[i].b = HS(hov[i].e); hov[i].pb = { '::before': PS(hov[i].e, '::before'), '::after': PS(hov[i].e, '::after') }; return 'ok'; };
   window.__rvHoverAfter = (i) => {
     const h = hov[i], a = HS(h.e), c = getComputedStyle(h.e), changed = {};
     for (const k of HK) { if (a[k] !== h.b[k]) changed[k] = [String(h.b[k]).slice(0, 80), String(a[k]).slice(0, 80)]; }
-    return JSON.stringify({ sel: h.s, changed, transition: c.transitionProperty + ' ' + c.transitionDuration + ' ' + c.transitionTimingFunction });
+    const pseudo = {};
+    for (const p of ['::before', '::after']) {
+      const pb = h.pb && h.pb[p], pa = PS(h.e, p);
+      if (!pb && !pa) continue;
+      const d = {};
+      if (!pb || !pa) d.ada = [pb ? 'ada' : 'tidak ada', pa ? 'ada' : 'tidak ada'];
+      else for (const k of PK) { if (pb[k] !== pa[k]) d[k] = [String(pb[k]).slice(0, 80), String(pa[k]).slice(0, 80)]; }
+      if (Object.keys(d).length) pseudo[p] = d;
+    }
+    return JSON.stringify({ sel: h.s, changed, pseudo, transition: c.transitionProperty + ' ' + c.transitionDuration + ' ' + c.transitionTimingFunction });
   };
   window.__rvStructure = async () => {
     window.scrollTo(0, 0); await sleep(250);
@@ -1039,17 +1054,19 @@ def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_name
 
     hrules = list(g("hoverRules") or [])
     if hovers or hrules:
-        changed = [h for h in hovers if h.get("changed")]
+        changed = [h for h in hovers if h.get("changed") or h.get("pseudo")]
         hrows = []
         for h in changed:
-            diff = "; ".join(f"{k} {_short(str(v[0]), 30)}→{_short(str(v[1]), 30)}" for k, v in h["changed"].items())
-            hrows.append(f"{h['sel']} | {diff} | transisi: {_short(h.get('transition', '-'), 60)}")
+            parts = [f"{k} {_short(str(v[0]), 30)}→{_short(str(v[1]), 30)}" for k, v in (h.get("changed") or {}).items()]
+            for pn, pc in (h.get("pseudo") or {}).items():
+                parts.append(pn + " " + ", ".join(f"{k} {_short(str(v[0]), 30)}→{_short(str(v[1]), 30)}" for k, v in pc.items()))
+            hrows.append(f"{h['sel']} | {'; '.join(parts)} | transisi: {_short(h.get('transition', '-'), 60)}")
         sections.append(
             Section(
                 "Efek hover", headline=f"{len(changed)} dari {len(hovers)} elemen berubah saat hover",
                 summary=[f"Diuji {len(hovers)} elemen; {len(changed)} berubah. Aturan :hover yang tertulis di CSS: {len(hrules)}"] + hrows[:15] + ([] if hrows else ["Tidak ada perubahan gaya terlihat pada elemen yang diuji"]) + [f"CSS :hover | {r}" for r in hrules[:15]],
-                detail=hrows + [f"{h['sel']} | tanpa perubahan | transisi: {_short(h.get('transition', '-'), 60)}" for h in hovers if not h.get("changed")] + [f"CSS :hover | {r}" for r in hrules], source="kursor digerakkan ke tengah tiap elemen (tanpa klik), lalu gaya sebelum dan sesudah dibandingkan",
-                limit="elemen uji dipilih dari yang terlihat di layar awal (maksimal 20, disebar per area layar); aturan :hover dibaca dengan regex dari teks CSS (perkiraan, hover yang diatur JavaScript tidak terbaca); efek di ::before/::after atau elemen anak tidak terukur oleh uji kursor",
+                detail=hrows + [f"{h['sel']} | tanpa perubahan | transisi: {_short(h.get('transition', '-'), 60)}" for h in hovers if not (h.get("changed") or h.get("pseudo"))] + [f"CSS :hover | {r}" for r in hrules], source="kursor digerakkan ke tengah tiap elemen (tanpa klik), lalu gaya sebelum dan sesudah dibandingkan",
+                limit="elemen uji dipilih dari yang terlihat di layar awal (maksimal 20, disebar per area layar); aturan :hover dibaca dengan regex dari teks CSS (perkiraan, hover yang diatur JavaScript tidak terbaca); ::before/::after milik elemen yang di-hover ikut diukur (hanya bila content bukan none); efek pada elemen anak tidak terukur oleh uji kursor",
                 finding="pengamatan",
             )
         )
