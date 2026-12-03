@@ -24,6 +24,7 @@ class Kind(Enum):
     HAR = "Rekaman jaringan browser (HAR)"
     PCAP = "Rekaman paket jaringan (PCAP)"
     WEBSITE = "Website (dari URL)"
+    SQLITE = "Database SQLite"
     ZIP = "Arsip ZIP biasa"
     SOURCE_DIR = "Folder proyek kode sumber"
     UNKNOWN = "Tidak dikenali"
@@ -39,7 +40,7 @@ def detect(path: str | Path) -> Kind:
     with path.open("rb") as f:
         head = f.read(HEAD_SIZE)
 
-    kind = _pe(head) or _elf(head) or _macho(head) or _pcap(head) or _firmware(head) or _har(head)
+    kind = _pe(head) or _elf(head) or _macho(head) or _pcap(head) or _firmware(head) or _har(head) or _sqlite(head)
     if kind:
         return kind
     if head.startswith(b"dex\n"):
@@ -97,6 +98,10 @@ def _firmware(head: bytes) -> Kind | None:
 def _har(head: bytes) -> Kind | None:
     text = head.lstrip(b"\xef\xbb\xbf").lstrip()
     return Kind.HAR if text[:1] == b"{" and b'"log"' in text[:200] else None
+
+
+def _sqlite(head: bytes) -> Kind | None:
+    return Kind.SQLITE if head.startswith(b"SQLite format 3\x00") else None
 
 
 def _zip(path: Path) -> Kind:

@@ -4,20 +4,21 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from revengine.adapters import dotnet, electron, elf, firmware, gamemaker, ghidra, ilspy, jadx, macho, netcap, pe, pyc, runtime, source, strings, tauri
+from revengine.adapters import dotnet, electron, elf, firmware, gamemaker, ghidra, hardening, ilspy, jadx, macho, netcap, pe, pyc, pyinstaller, runtime, source, sqlite, strings, tauri
 from revengine.core.detect import Kind
 
 PLAN: dict[Kind, list[ModuleType]] = {
-    Kind.PE_EXE: [pe, dotnet, tauri, electron, gamemaker, strings],
+    Kind.PE_EXE: [pe, hardening, pyinstaller, dotnet, tauri, electron, gamemaker, strings],
     Kind.ASAR: [electron],
-    Kind.PE_DLL: [pe, dotnet, strings],
+    Kind.PE_DLL: [pe, hardening, dotnet, strings],
     Kind.APK: [jadx],
-    Kind.ELF: [elf, strings],
+    Kind.ELF: [elf, hardening, pyinstaller, strings],
     Kind.DEX: [strings],
     Kind.PYC: [pyc, strings],
     Kind.RUNTIME_LOG: [runtime],
     Kind.SOURCE_DIR: [source],
-    Kind.MACHO: [macho, strings],
+    Kind.MACHO: [macho, hardening, strings],
+    Kind.SQLITE: [sqlite],
     Kind.FIRMWARE: [firmware, strings],
     Kind.HAR: [netcap],
     Kind.PCAP: [netcap],
