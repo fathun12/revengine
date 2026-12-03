@@ -272,6 +272,41 @@ def inspect_web_ui(url: str, confirm_run_page: bool = False) -> str:
 
 
 @mcp.tool()
+def crawl_web_ui(
+    url: str,
+    max_pages: int = 3,
+    confirm_run_page: bool = False,
+    use_sitemap: bool = True,
+    includes: list[str] | None = None,
+    excludes: list[str] | None = None,
+    max_depth: int | None = None,
+) -> str:
+    """Read the UI and motion of several pages of ONE site (same host, max 20 pages, robots.txt respected) in a headless Edge/Chrome.
+
+    Each page is saved as its own report (use get_section with its report_id). The answer starts with
+    those ids, then the crawl index: pages read, pages skipped by robots.txt, and every link that was
+    not visited with the reason. use_sitemap picks varied page types from sitemap.xml. includes/excludes
+    are regex lists tested on the URL path; max_depth counts link hops from the start page.
+    Takes about 45 seconds per page. The pages' own JavaScript runs (no clicks, no typing), so
+    confirm_run_page must be true. Use only on sites you may analyze. Local addresses are refused.
+    """
+    if not confirm_run_page:
+        raise ValueError("confirm_run_page must be true: the pages' JavaScript will run in a headless browser")
+    done, skipped, failed, index = webui.crawl(
+        url.strip().strip('"'),
+        max_pages,
+        False,
+        includes=includes or (),
+        excludes=excludes or (),
+        max_depth=max_depth,
+        use_sitemap=use_sitemap,
+    )
+    heads = [f"{report.report_id}: sections for get_section: {', '.join(_details(folder)) or '-'}" for report, folder in done]
+    body = index.read_text(encoding="utf-8") if index else (done[0][1] / "report.md").read_text(encoding="utf-8")
+    return "\n".join(heads) + "\n\n" + body
+
+
+@mcp.tool()
 def doctor() -> str:
     """Check which analysis tools are installed (read-only). Reports what is missing and what it is needed for."""
     return "\n".join(
