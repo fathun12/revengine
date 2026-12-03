@@ -120,3 +120,21 @@ def test_hover_pseudo_in_report():
     report = webui.build_report("https://example.com/a", PREP, STEPS, FINAL, [], hov)
     sec = next(s for s in report.sections if s.name == "Efek hover")
     assert sec.headline.startswith("1 dari 1") and any("::after width 0px→100%" in line for line in sec.summary)
+
+def test_crawl_skips_redirect_duplicate(monkeypatch, tmp_path):
+    calls = []
+
+    def fake(cur, allow_local=False, settle=1.5):
+        calls.append(cur)
+        r = webui.build_report(cur, PREP, STEPS, FINAL, [])
+        if cur.endswith("/goto"):
+            r.source_url = f"{cur} (dialihkan ke https://example.com/store)"
+            return r, {}, ["https://example.com/store"]
+        return r, {}, []
+
+    monkeypatch.setattr(webui, "capture_full", fake)
+    monkeypatch.setattr(webui, "_robots", lambda u: None)
+    monkeypatch.setattr(webui, "WORKSPACE", tmp_path)
+    monkeypatch.setattr("revengine.core.pipeline.save", lambda r: tmp_path)
+    pages, skipped, failed, index = webui.crawl("https://example.com/goto", 4)
+    assert len(pages) == 1 and calls == ["https://example.com/goto"]

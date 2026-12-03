@@ -783,6 +783,11 @@ def _write_index(start: str, pages, skipped, failed) -> Path:
     return path
 
 
+def _landed(report: Report, requested: str) -> str:
+    m = re.search(r"\(dialihkan ke (.+)\)$", getattr(report, "source_url", "") or "")
+    return _norm(m.group(1) if m else requested)
+
+
 def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None):
     """Read up to max_pages pages of one site (same host, no query URLs, robots.txt respected).
     The start URL is read even if robots.txt disallows it, because you gave it explicitly.
@@ -793,11 +798,14 @@ def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None
     robots = _robots(url) if limit > 1 else None
     queue, seen = [url], {_norm(url)}
     pages, skipped, failed = [], [], []
+    done: set[str] = set()
     tries = 0
     while queue and len(pages) < limit and tries < limit * 2:
         cur = queue.pop(0)
         if cur != url and robots is not None and not robots.can_fetch("*", cur):
             skipped.append(cur)
+            continue
+        if _norm(cur) in done:
             continue
         tries += 1
         if progress:
@@ -809,6 +817,10 @@ def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None
                 raise
             failed.append((cur, str(exc)))
             continue
+        landed = _landed(report, cur)
+        if landed in done:
+            continue
+        done.update({landed, _norm(cur)})
         folder = save(report)
         write_shots(folder, shots)
         pages.append((report, folder))
