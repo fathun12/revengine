@@ -45,7 +45,7 @@ def test_elf_entry(tmp_path):
     entrydisasm.run(f, r)
     t = _text(r).lower()
     assert r.sections[0].headline == "Instruksi awal dibongkar di 1 titik (x64)"
-    assert "entry point @ 0x400078" in t and "push" in t and "ret" in t
+    assert "entry point @ 0x400078" in t and "push" in t and "ret" in t and "relatif basis muat" not in t
 
 
 def test_pe_entry(tmp_path):
@@ -100,7 +100,7 @@ def test_so_arm64_exports(tmp_path):
     entrydisasm.run(f, r)
     t = _text(r).lower()
     assert r.sections[0].headline == "Instruksi awal dibongkar di 1 titik (arm64)"
-    assert "ekspor java_x @ 0x1078" in t and "ret" in t
+    assert "ekspor java_x (relatif basis muat) @ 0x1078" in t and "ret" in t
 
 
 def test_registry_plan():
