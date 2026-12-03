@@ -126,7 +126,7 @@ def _elf(path: Path):
                     a, addr = _thumb(value, arch)
                     data = read(addr, EXPORT_BYTES)
                     if data:
-                        spots.append((f"ekspor {name}{pie}", addr, data, EXPORT_LINES, a))
+                        spots.append((f"ekspor {name[:60]}{'...' if len(name) > 60 else ''}{pie}", addr, data, EXPORT_LINES, a))
                 break
         return spots
 
@@ -197,7 +197,7 @@ def _macho_slice(d, base: int, size: int, suffix: str) -> list:
             a, addr = _thumb(value, arch)
             data = read(addr, EXPORT_BYTES)
             if data:
-                spots.append((f"ekspor {name}{suffix}", addr, data, EXPORT_LINES, a))
+                spots.append((f"ekspor {name[:60]}{'...' if len(name) > 60 else ''}{suffix}", addr, data, EXPORT_LINES, a))
                 done += 1
                 if done >= MAX_EXPORTS:
                     break
