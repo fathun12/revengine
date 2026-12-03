@@ -25,6 +25,10 @@ class Kind(Enum):
     PCAP = "Rekaman paket jaringan (PCAP)"
     WEBSITE = "Website (dari URL)"
     SQLITE = "Database SQLite"
+    WASM = "Modul WebAssembly (.wasm)"
+    GGUF = "Model AI (GGUF)"
+    SAFETENSORS = "Model AI (safetensors)"
+    IL2CPP_META = "Metadata Unity IL2CPP (global-metadata.dat)"
     ZIP = "Arsip ZIP biasa"
     SOURCE_DIR = "Folder proyek kode sumber"
     UNKNOWN = "Tidak dikenali"
@@ -40,7 +44,7 @@ def detect(path: str | Path) -> Kind:
     with path.open("rb") as f:
         head = f.read(HEAD_SIZE)
 
-    kind = _pe(head) or _elf(head) or _macho(head) or _pcap(head) or _firmware(head) or _har(head) or _sqlite(head)
+    kind = _pe(head) or _elf(head) or _macho(head) or _pcap(head) or _firmware(head) or _har(head) or _sqlite(head) or _blob(head, path)
     if kind:
         return kind
     if head.startswith(b"dex\n"):
@@ -102,6 +106,20 @@ def _har(head: bytes) -> Kind | None:
 
 def _sqlite(head: bytes) -> Kind | None:
     return Kind.SQLITE if head.startswith(b"SQLite format 3\x00") else None
+
+
+def _blob(head: bytes, path: Path) -> Kind | None:
+    if head.startswith(b"\0asm"):
+        return Kind.WASM
+    if head.startswith(b"GGUF"):
+        return Kind.GGUF
+    if head.startswith(b"\xaf\x1b\xb1\xfa"):
+        return Kind.IL2CPP_META
+    if len(head) > 10 and head[8:10] in (b'{"', b"{}"):
+        n = int.from_bytes(head[:8], "little")
+        if 2 <= n <= 100_000_000 and n + 8 <= path.stat().st_size:
+            return Kind.SAFETENSORS
+    return None
 
 
 def _zip(path: Path) -> Kind:
