@@ -15,7 +15,7 @@ from rich.table import Table
 
 from revengine import __version__
 from revengine.cli import doctor_cli, frida_cli, memscan_cli, source_cli
-from revengine.core import blueprint, flow, frida_run, query
+from revengine.core import blueprint, flow, frida_run, query, website
 from revengine.core.config import WORKSPACE
 from revengine.core.detect import detect
 from revengine.core.pipeline import analyze, save
@@ -228,6 +228,29 @@ def _run_frida() -> None:
         console.print("[green]Prompt Lanjutan sudah disalin. Tekan Ctrl+V di chat AI.[/green]")
 
 
+def _run_website() -> None:
+    """Analyze a web page from a URL: GET only, nothing is run, asks for confirmation first."""
+    url = (questionary.text("URL halaman:").ask() or "").strip().strip('"')
+    if not url:
+        return
+    try:
+        website.check_url(url, False)
+        console.print(f"Akan mengakses (GET, maksimal 5 MB, tidak ada yang dijalankan): {escape(url)}")
+        if not questionary.confirm("Lanjut?", default=False).ask():
+            console.print("Dibatalkan.")
+            return
+        with console.status("Mengambil halaman..."):
+            report = website.fetch_report(url, False)
+            report.workdir = WORKSPACE / report.report_id
+            folder = save(report)
+    except Exception as exc:
+        console.print(f"[red]Gagal:[/red] {escape(str(exc))}")
+        return
+    _show_result(report, folder)
+    if (folder / "prompt.txt").is_file() and _copy_to_clipboard(folder / "prompt.txt"):
+        console.print("[green]Prompt Lanjutan sudah disalin. Tekan Ctrl+V di chat AI.[/green]")
+
+
 def main() -> None:
     console.print(f"[bold]revengine[/bold] [dim]v{__version__}[/dim]\n")
     report: Report | None = None
@@ -239,6 +262,7 @@ def main() -> None:
                 choices=[
                     questionary.Choice("Analisis file", "file"),
                     questionary.Choice("Proyek kode sumber (folder, zip, GitHub)", "source"),
+                    questionary.Choice("Website dari URL", "website"),
                     questionary.Choice("Cari nilai di memori game", "memscan"),
                     questionary.Choice("Cek setup", "doctor"),
                     questionary.Choice("Riwayat investigasi", "history"),
@@ -262,6 +286,9 @@ def main() -> None:
                 continue
             if start == "source":
                 _run_source()
+                continue
+            if start == "website":
+                _run_website()
                 continue
             if start == "memscan":
                 memscan_cli.main()
