@@ -117,7 +117,7 @@ DEFS = r"""
     out.hook = window.__rv ? JSON.parse(JSON.stringify(window.__rv)) : {};
     out.scripts = [...document.scripts].map((s) => s.src).filter(Boolean).slice(0, 80);
     out.styles = [...document.querySelectorAll('link[rel~="stylesheet"]')].map((l) => l.href).slice(0, 40);
-    out.links = [...new Set([...document.querySelectorAll('a[href]')].map((a) => a.href))].slice(0, 300);
+    out.links = [...new Set([...document.querySelectorAll('a[href]')].map((a) => a.href))];
 
     const kf = [], media = new Set(), vars = {}, fontFaces = [];
     const rules = { transition: 0, animation: 0, timeline: 0, sticky: 0, snap: 0, smooth: 0, willChange: 0, backdrop: 0, clip: 0 };
@@ -303,7 +303,7 @@ DEFS = r"""
     const secList = [...kidsOf(host), ...side].sort((a, b) => yOf(a) - yOf(b));
     const isFG = (cx) => cx.display.indexOf('grid') >= 0 || cx.display.indexOf('flex') >= 0;
     const ncol = (s) => (s === 'none' ? 0 : s.replace(/\[[^\]]*\]/g, ' ').trim().split(/\s+/).filter(Boolean).length);
-    const lay = (x) => { const cx = getComputedStyle(x); const g = cx.display.indexOf('grid') >= 0; return (g ? 'grid ' + (ncol(cx.gridTemplateColumns) || 1) + ' kolom' : 'flex ' + cx.flexDirection) + ', ' + kidsOf(x).length + ' anak, gap ' + cx.rowGap + '/' + cx.columnGap + ', rata ' + cx.justifyContent + '/' + cx.alignItems + (cx.maxWidth !== 'none' ? ', lebar maks ' + cx.maxWidth : ''); };
+    const lay = (x) => { const cx = getComputedStyle(x); const g = cx.display.indexOf('grid') >= 0; return (g ? 'grid ' + (ncol(cx.gridTemplateColumns) || 1) + ' kolom (trek pertama ' + (cx.gridTemplateColumns.replace(/\[[^\]]*\]/g, ' ').trim().split(/\s+/)[0] || '-') + ', lebar elemen ' + Math.round(x.getBoundingClientRect().width) + 'px)' : 'flex ' + cx.flexDirection) + ', ' + kidsOf(x).length + ' anak, gap ' + cx.rowGap + '/' + cx.columnGap + ', rata ' + cx.justifyContent + '/' + cx.alignItems + (cx.maxWidth !== 'none' ? ', lebar maks ' + cx.maxWidth : ''); };
     const cntIn = (e, s) => [...e.querySelectorAll(s)].slice(0, 500).filter(seeable).length;
     for (const e of secList.slice(0, 40)) {
       const r = e.getBoundingClientRect(), c = getComputedStyle(e), h = e.querySelector('h1,h2,h3');

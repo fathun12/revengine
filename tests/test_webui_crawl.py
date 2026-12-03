@@ -244,6 +244,13 @@ def test_get_decompresses_gz(monkeypatch):
     assert webui._get("https://a.com/s.xml") == "<urlset></urlset>"
 
 
+def test_structure_js_grid_details_and_no_link_cap():
+    js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvStructure" in v)
+    assert "lebar elemen" in js and "ncol(cx.gridTemplateColumns)" in js
+    defs = next(v for v in vars(webui).values() if isinstance(v, str) and "out.links" in v)
+    assert ".slice(0, 300)" not in defs.split("out.links")[1].split(";")[0]
+
+
 def test_grid_columns_ignore_line_names():
     js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvStructure" in v)
     assert "ncol(cx.gridTemplateColumns)" in js and "ncol(c.gridTemplateColumns)" in js
