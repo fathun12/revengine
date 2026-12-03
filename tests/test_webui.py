@@ -85,3 +85,18 @@ def test_hover_rules_in_report():
     report = webui.build_report("https://example.com/a", prep, STEPS, FINAL, [], [])
     hover = next(s for s in report.sections if s.name == "Efek hover")
     assert any("CSS :hover" in line for line in hover.summary)
+
+
+def test_mobile_section():
+    mob = {
+        "structure": {
+            "sections": ["header#top | tinggi 120px | y 0 | display block | latar rgb(255, 255, 255) | padding 0px 12px | anak 3"],
+            "type": ["h1 | SF Pro Display | 32px | berat 600 | tinggi baris 36px | jarak huruf 0px | warna rgb(0, 0, 0) | x1"],
+            "tokens": {"grid": ["1 kolom, gap 8px/8px x1"]},
+        },
+        "meta": {"vw": 390, "sw": 500, "h": 5000},
+    }
+    report = webui.build_report("https://example.com/a", PREP, STEPS, FINAL, [], [], STRUCT, mob)
+    sec = next(s for s in report.sections if s.name == "Tampilan mobile")
+    text = "\n".join(sec.summary)
+    assert "geser horizontal" in text and "header#top" in text and "h1 56px→32px" in text and "tinggi 48px→120px" in text and "Grid desktop" in text

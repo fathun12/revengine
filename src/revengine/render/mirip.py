@@ -31,7 +31,7 @@ Tugas pertamamu: (1) jelaskan dalam 5 kalimat aplikasi ini sebenarnya apa dan ba
 PETA APLIKASI (dari analisis otomatis):
 """
 
-UI_SECTIONS = ("Pustaka dan teknik", "Animasi CSS", "Animasi berjalan", "Reveal saat scroll", "Efek hover", "Desain", "Struktur UI")
+UI_SECTIONS = ("Pustaka dan teknik", "Animasi CSS", "Animasi berjalan", "Reveal saat scroll", "Efek hover", "Desain", "Struktur UI", "Tampilan mobile")
 
 UI_INTRO = """Kamu adalah pemandu front-end yang sabar. Aku pemula dan memakai chat AI biasa (bukan agent). Aturan:
 - Bahasa Indonesia sehari-hari yang sederhana. Jawab singkat.

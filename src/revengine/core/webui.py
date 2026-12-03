@@ -622,12 +622,32 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
                 hovers.append(json.loads(cdp.js(f"window.__rvHoverAfter({t['i']})")))
         except (RuntimeError, TimeoutError, ValueError):
             pass
+        mobile = None
+        try:
+            cdp.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
+            cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
+            nav = cdp.call("Page.navigate", url=landed)
+            if nav.get("errorText"):
+                raise ValueError(nav["errorText"])
+            cdp.wait("Page.loadEventFired", LOAD_TIMEOUT)
+            time.sleep(settle)
+            cdp.js(DEFS)
+            m_struct = json.loads(cdp.js("window.__rvStructure()"))
+            meta = json.loads(cdp.js("JSON.stringify({vw: innerWidth, sw: document.documentElement.scrollWidth, h: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)})"))
+            max_m = max(int(meta["h"]) - 844, 0)
+            for n, y in enumerate(sorted({0, max_m // 2, max_m}), 1):
+                cdp.js(f"window.scrollTo(0,{y})")
+                time.sleep(0.5)
+                shots[f"m{n}-y{y}.png"] = _shot(cdp)
+            mobile = {"structure": m_struct, "meta": meta}
+        except (RuntimeError, TimeoutError, ValueError, KeyError):
+            mobile = None
     finally:
         if cdp is not None:
             cdp.close()
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
         shutil.rmtree(profile, ignore_errors=True)
-    report = build_report(url, prep, steps, final, sorted(shots), hovers, structure=structure)
+    report = build_report(url, prep, steps, final, sorted(shots), hovers, structure=structure, mobile=mobile)
     if landed.rstrip("/") != url.rstrip("/"):
         report.source_url = f"{url} (dialihkan ke {landed})"
     report.workdir = WORKSPACE / report.report_id
@@ -764,7 +784,74 @@ def _structure_section(st: dict) -> Section:
     )
 
 
-def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_names=(), hovers=(), structure=None) -> Report:
+def _parse_row(row: str) -> tuple[str, dict[str, str]]:
+    parts = [p.strip() for p in row.split(" | ")]
+    out: dict[str, str] = {}
+    for p in parts[1:]:
+        for key in ("tinggi", "display", "padding", "tata letak"):
+            if p.startswith(key + " "):
+                out[key] = p[len(key) + 1 :]
+    return parts[0], out
+
+
+def _rows_by_name(rows: list[str]) -> dict[str, dict[str, str]]:
+    out: dict[str, dict[str, str]] = {}
+    for row in rows:
+        name, fields = _parse_row(row)
+        key, i = name, 2
+        while key in out:
+            key, i = f"{name} ({i})", i + 1
+        out[key] = fields
+    return out
+
+
+def _type_sizes(rows: list[str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for row in rows:
+        p = [x.strip() for x in row.split(" | ")]
+        if len(p) > 2 and p[0] not in out:
+            out[p[0]] = p[2]
+    return out
+
+
+def _mobile_section(desk: dict, mob: dict) -> Section:
+    ms, meta = mob.get("structure") or {}, mob.get("meta") or {}
+    d, m = _rows_by_name(desk.get("sections") or []), _rows_by_name(ms.get("sections") or [])
+    lines = [f"Layar mobile {meta.get('vw')}px, tinggi halaman {meta.get('h')}px (section desktop {len(d)}, mobile {len(m)})"]
+    if meta.get("sw") and int(meta["sw"]) > int(meta.get("vw") or 0):
+        lines.append(f"Ada geser horizontal: lebar isi {meta['sw']}px lebih besar dari layar {meta.get('vw')}px")
+    diff: list[str] = []
+    for name, df in d.items():
+        mf = m.get(name)
+        if mf is None:
+            diff.append(f"{name} | hanya di desktop")
+            continue
+        ch = [f"{k} {df.get(k, '-')}→{mf.get(k, '-')}" for k in ("tinggi", "display", "padding", "tata letak") if df.get(k) != mf.get(k)]
+        if ch:
+            diff.append(f"{name} | " + " | ".join(ch))
+    diff += [f"{name} | hanya di mobile" for name in m if name not in d]
+    ds, mz = _type_sizes(desk.get("type") or []), _type_sizes(ms.get("type") or [])
+    tdiff = [f"{t} {ds[t]}→{mz[t]}" for t in ds if t in mz and ds[t] != mz[t]]
+    if diff:
+        lines += ["Beda section (desktop→mobile):"] + [f"  {r}" for r in diff[:12]]
+    if tdiff:
+        lines.append("Ukuran teks yang berubah: " + "; ".join(tdiff))
+    td, tm = desk.get("tokens") or {}, ms.get("tokens") or {}
+    for key, label in (("grid", "Grid"), ("gap", "Gap"), ("maxw", "Lebar maksimal")):
+        dv, mv = td.get(key) or [], tm.get(key) or []
+        if dv != mv:
+            lines.append(f"{label} desktop: {'; '.join(dv[:4]) or '-'} → mobile: {'; '.join(mv[:4]) or '-'}")
+    detail = diff + tdiff + [f"Mobile section | {r}" for r in ms.get("sections") or []]
+    detail += [f"Mobile tipografi | {r}" for r in ms.get("type") or []] + [f"Mobile komponen | {r}" for r in ms.get("comps") or []]
+    return Section(
+        "Tampilan mobile", headline=f"{len(diff)} section berbeda, {len(tdiff)} ukuran teks berubah", summary=lines, detail=detail,
+        source="halaman dimuat ulang pada lebar 390x844 (Emulation.setDeviceMetricsOverride mobile=True), lalu Struktur UI dibaca lagi dan dibandingkan dengan desktop",
+        limit="satu ukuran mobile; User-Agent tidak diganti, jadi situs yang membedakan HP lewat User-Agent bisa tampil seperti desktop; menu yang butuh klik tidak dibuka; section dicocokkan lewat nama selector, jadi yang kelasnya berubah di mobile tercatat 'hanya di ...'",
+        finding="pengamatan",
+    )
+
+
+def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_names=(), hovers=(), structure=None, mobile=None) -> Report:
     parts = urllib.parse.urlsplit(url)
     name = re.sub(r"[^A-Za-z0-9._-]", "_", (parts.hostname or "site") + parts.path.rstrip("/"))[:75] + "-ui"
     g = prep.get
@@ -917,12 +1004,14 @@ def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_name
 
     if structure:
         sections.append(_structure_section(structure))
+        if mobile:
+            sections.append(_mobile_section(structure, mobile))
 
     if shot_names:
         sections.append(
             Section(
                 "Tangkapan layar", headline=f"{len(shot_names)} gambar di folder screens", summary=[f"screens\\{n}" for n in shot_names],
-                source="Page.captureScreenshot pada posisi scroll atas, tengah, dan bawah", limit="hanya viewport 1366x768, bukan seluruh halaman; animasi tidak tertangkap sebagai video",
+                source="Page.captureScreenshot pada posisi scroll atas, tengah, dan bawah", limit="hanya viewport (desktop 1366x768; mobile 390x844, nama berkas berawalan m), bukan seluruh halaman; animasi tidak tertangkap sebagai video",
                 finding="pengamatan",
             )
         )
