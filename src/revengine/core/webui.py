@@ -295,6 +295,101 @@ DEFS = r"""
     }
     return JSON.stringify({ sel: h.s, changed, pseudo, transition: c.transitionProperty + ' ' + c.transitionDuration + ' ' + c.transitionTimingFunction });
   };
+  window.__rvMarkdown = () => {
+    const NL = String.fromCharCode(10), BT = String.fromCharCode(96), NB = String.fromCharCode(160);
+    const SKIPT = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|SVG|CANVAS|IFRAME|LINK|META|HEAD|OBJECT|EMBED)$/;
+    const BLOCK = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|DETAILS|DIALOG|DIV|DL|DT|DD|FIELDSET|FIGURE|FIGCAPTION|FOOTER|FORM|H1|H2|H3|H4|H5|H6|HEADER|HR|LI|MAIN|NAV|OL|P|PRE|SECTION|SUMMARY|TABLE|UL|VIDEO)$/;
+    const col = (s) => { let o = '', p = false; for (const ch of s) { if (ch.charCodeAt(0) <= 32 || ch === NB) { if (!p) o += ' '; p = true; } else { o += ch; p = false; } } return o; };
+    const ws = (s) => col(s).trim();
+    const abs = (u) => { try { return u && u.indexOf('data:') !== 0 ? new URL(u, document.baseURI).href : ''; } catch (x) { return ''; } };
+    const gone = (e) => { if (SKIPT.test(e.tagName.toUpperCase()) || e.hidden) return true; const c = getComputedStyle(e); return c.display === 'none' || c.visibility === 'hidden'; };
+    const gap = (c) => (c.nodeType === 1 && getComputedStyle(c).display !== 'inline' ? ' ' : '');
+    const inl = (n) => {
+      if (n.nodeType === 3) return col(n.nodeValue);
+      if (n.nodeType !== 1 || gone(n)) return '';
+      const t = n.tagName.toUpperCase();
+      if (t === 'BR') return ' ';
+      if (t === 'IMG') {
+        const src = abs(n.currentSrc || n.getAttribute('src') || n.getAttribute('data-src') || '');
+        if (!src) return '';
+        const r = n.getBoundingClientRect();
+        return '![' + ws(n.getAttribute('alt') || '') + '](' + src + (r.width ? ' "' + Math.round(r.width) + 'x' + Math.round(r.height) + '"' : '') + ')';
+      }
+      if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') {
+        const ty = n.getAttribute('type') || '';
+        const ph = ws(n.getAttribute('placeholder') || n.getAttribute('aria-label') || n.getAttribute('name') || '');
+        return ty === 'hidden' ? '' : '[' + t.toLowerCase() + (ty ? ':' + ty : '') + (ph ? ' ' + ph : '') + ']';
+      }
+      let s = '';
+      for (const c of n.childNodes) s += gap(c) + inl(c) + gap(c);
+      const x = ws(s);
+      if (!x) return s;
+      if (t === 'A') { const h = abs(n.getAttribute('href') || ''); return h && h.indexOf('javascript:') !== 0 ? '[' + x + '](' + h + ')' : s; }
+      if (t === 'STRONG' || t === 'B') return '**' + x + '**';
+      if (t === 'EM' || t === 'I') return '*' + x + '*';
+      if (t === 'CODE') return BT + x + BT;
+      return s;
+    };
+    const list = (e, ind, lines) => {
+      let i = 0;
+      for (const li of e.children) {
+        if (li.tagName.toUpperCase() !== 'LI' || gone(li)) continue;
+        i++;
+        let s = '';
+        const nested = [];
+        for (const c of li.childNodes) { if (c.nodeType === 1 && /^(UL|OL)$/.test(c.tagName.toUpperCase())) nested.push(c); else s += inl(c); }
+        const x = ws(s);
+        if (x) lines.push(ind + (e.tagName.toUpperCase() === 'OL' ? i + '. ' : '- ') + x);
+        for (const k of nested) list(k, ind + '  ', lines);
+      }
+    };
+    const walk = (e, out) => {
+      let buf = '';
+      const flush = () => { const x = ws(buf); if (x) out.push(x); buf = ''; };
+      for (const n of e.childNodes) {
+        if (n.nodeType === 3) { buf += col(n.nodeValue); continue; }
+        if (n.nodeType !== 1 || gone(n)) continue;
+        const t = n.tagName.toUpperCase();
+        if (!BLOCK.test(t)) { buf += gap(n) + inl(n) + gap(n); continue; }
+        flush();
+        block(n, t, out);
+      }
+      flush();
+    };
+    const block = (n, t, out) => {
+      if (/^H[1-6]$/.test(t)) { const x = ws(inl(n)); if (x) out.push('#'.repeat(+t[1]) + ' ' + x); return; }
+      if (t === 'UL' || t === 'OL') { const L = []; list(n, '', L); if (L.length) out.push(L.join(NL)); return; }
+      if (t === 'PRE') { const x = (n.textContent || '').trim().slice(0, 20000); if (x) out.push(BT + BT + BT + NL + x + NL + BT + BT + BT); return; }
+      if (t === 'HR') { out.push('---'); return; }
+      if (t === 'BLOCKQUOTE') { const sub = []; walk(n, sub); if (sub.length) out.push(sub.join(NL + NL).split(NL).map((l) => '> ' + l).join(NL)); return; }
+      if (t === 'VIDEO') {
+        const so = n.querySelector('source');
+        const s = abs(n.currentSrc || n.getAttribute('src') || (so ? so.getAttribute('src') : '') || '');
+        const p = abs(n.getAttribute('poster') || '');
+        if (s || p) out.push('[video](' + (s || p) + ')' + (s && p ? ' poster: ' + p : ''));
+        return;
+      }
+      if (t === 'TABLE') {
+        const rows = [...n.querySelectorAll('tr')].slice(0, 200).map((tr) => [...tr.children].filter((c) => /^(TD|TH)$/.test(c.tagName.toUpperCase())).map((c) => ws(inl(c)).split('|').join('/'))).filter((r) => r.length);
+        const w = Math.max(0, ...rows.map((r) => r.length));
+        if (w) { const L = rows.map((r) => '| ' + r.concat(Array(w - r.length).fill('')).join(' | ') + ' |'); L.splice(1, 0, '|' + ' --- |'.repeat(w)); out.push(L.join(NL)); }
+        return;
+      }
+      walk(n, out);
+    };
+    const meta = (k) => { const m = document.querySelector('meta[name="' + k + '"], meta[property="' + k + '"]'); return m ? ws(m.getAttribute('content') || '') : ''; };
+    const can = document.querySelector('link[rel="canonical"]');
+    const fm = ['---'];
+    const put = (k, v) => { if (v) fm.push(k + ': ' + JSON.stringify(v)); };
+    put('title', ws(document.title)); put('url', location.href); put('description', meta('description') || meta('og:description'));
+    put('og_image', abs(meta('og:image'))); put('canonical', can ? abs(can.getAttribute('href') || '') : ''); put('language', document.documentElement.lang);
+    fm.push('---');
+    const out = [];
+    if (document.body) walk(document.body, out);
+    let md = fm.join(NL) + NL + NL + out.join(NL + NL) + NL;
+    if (md.length > 400000) md = md.slice(0, 400000);
+    return JSON.stringify({ md });
+  };
   window.__rvStructure = async () => {
     window.scrollTo(0, 0); await sleep(250);
     const out = { sections: [], type: [], comps: [], tokens: {}, texts: { headings: [], buttons: [] } };
@@ -689,6 +784,10 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             if i in marks:
                 shots[f"{i + 1:02d}-y{y}.png"] = _shot(cdp)
         final = json.loads(cdp.js("window.__rvFinal()"))
+        try:
+            markdown_text = json.loads(cdp.js("window.__rvMarkdown()")).get("md", "")
+        except (RuntimeError, TimeoutError, ValueError):
+            markdown_text = ""
         hovers: list[dict] = []
         try:
             targets = json.loads(cdp.js("window.__rvHoverTargets()"))
@@ -743,6 +842,7 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
         shutil.rmtree(profile, ignore_errors=True)
     report = build_report(url, prep, steps, final, sorted(shots), hovers, structure=structure, mobile=mobile)
+    report.markdown = markdown_text
     if landed.rstrip("/") != url.rstrip("/"):
         report.source_url = f"{url} (dialihkan ke {landed})"
     report.workdir = WORKSPACE / report.report_id
@@ -972,6 +1072,15 @@ def _write_index(start: str, pages, skipped, failed, rejected=None, sitemap_coun
     return path
 
 
+def _write_crawl_md(folder: Path, pages) -> Path | None:
+    parts = [p for p in (getattr(r, "markdown", "") for r, _ in pages) if p]
+    if not parts:
+        return None
+    path = folder / "crawl.md"
+    path.write_text("\n\n<!-- ===== next page ===== -->\n\n".join(parts), encoding="utf-8")
+    return path
+
+
 def _landed(report: Report, requested: str, hash_routes: bool = False) -> str:
     m = re.search(r"\(dialihkan ke (.+)\)$", getattr(report, "source_url", "") or "")
     return _norm(m.group(1) if m else requested, hash_routes)
@@ -1092,6 +1201,8 @@ def crawl(
             seen.add(key(n))
             queue.append((n, depth + 1))
     index = _write_index(url, pages, skipped, failed, rejected, sitemap_count) if limit > 1 else None
+    if index:
+        _write_crawl_md(index.parent, pages)
     return pages, skipped, failed, index
 
 

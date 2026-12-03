@@ -296,3 +296,29 @@ def test_link_extraction_js_covers_area_iframe_and_single_slash():
     js = next(v for v in vars(webui).values() if isinstance(v, str) and "out.links" in v)
     assert "area[href]" in js and "srcdoc" in js and "data:text/html" in js
     assert "getAttribute('href')" in js
+
+
+def test_markdown_js_defined():
+    js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvMarkdown" in v)
+    assert "og:image" in js and "canonical" in js and "![" in js
+    assert "const gap = " in js
+
+
+def test_crawl_writes_combined_markdown(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from revengine.core import pipeline
+
+    monkeypatch.setattr(webui, "WORKSPACE", tmp_path)
+    monkeypatch.setattr(webui, "_robots", lambda url: None)
+    monkeypatch.setattr(pipeline, "save", lambda report: tmp_path / report.report_id)
+    site = {"https://a.com/": ["https://a.com/b"], "https://a.com/b": []}
+
+    def fake(url, allow_local=False):
+        rid = url.rstrip("/").split("/")[-1].replace(".", "_")
+        return SimpleNamespace(report_id=rid, sections=[], source_url=url, markdown="# " + url), {}, site[url]
+
+    monkeypatch.setattr(webui, "capture_full", fake)
+    _, _, _, index = webui.crawl("https://a.com/", 2)
+    text = (index.parent / "crawl.md").read_text(encoding="utf-8")
+    assert "# https://a.com/" in text and "# https://a.com/b" in text

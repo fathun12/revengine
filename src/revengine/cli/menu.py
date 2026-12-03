@@ -279,6 +279,33 @@ def _run_webui() -> None:
     folder = done[0][1]
     if (folder / "prompt.txt").is_file() and _copy_to_clipboard(folder / "prompt.txt"):
         console.print("[green]Prompt Lanjutan sudah disalin. Tekan Ctrl+V di chat AI.[/green]")
+    _offer_markdown(done, index)
+
+
+def _offer_markdown(done, index) -> None:
+    """Copy or save the scraped Markdown (Firecrawl style) so an AI can rebuild the same UI from it."""
+    src = index.parent / "crawl.md" if index else None
+    if src is None or not src.is_file():
+        src = done[0][1] / "page.md"
+    if not src.is_file():
+        return
+    what = "semua halaman crawl" if src.name == "crawl.md" else "halaman ini"
+    choice = questionary.select(
+        f"Markdown hasil scrape ({what}), dipakai AI untuk membuat UI yang sama:",
+        choices=[
+            questionary.Choice("Salin Markdown ke clipboard", "copy"),
+            questionary.Choice("Simpan salinan .md ke folder Downloads", "save"),
+            questionary.Choice("Lewati", "skip"),
+        ],
+    ).ask()
+    if choice == "copy":
+        if _copy_to_clipboard(src):
+            console.print("[green]Markdown sudah disalin. Tekan Ctrl+V di chat AI.[/green]")
+    elif choice == "save":
+        target = Path.home() / "Downloads" / f"{src.parent.name}.md"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(src.read_bytes())
+        console.print(f"[green]Tersimpan: {escape(str(target))}[/green]")
 
 
 def main() -> None:

@@ -67,12 +67,16 @@ def main() -> None:
         for s in report.sections:
             print(f"- {s.name}: {s.headline or (s.summary[0] if s.summary else '')}")
         print(f"Hasil: {folder}")
+        if (folder / "page.md").is_file():
+            print(f"Markdown: {folder / 'page.md'}")
     if skipped:
         print(f"Dilewati robots.txt: {len(skipped)}")
     for u, m in failed:
         print(f"Gagal: {u}: {m}")
     if index:
         print(f"Ringkasan: {index}")
+        if (index.parent / "crawl.md").is_file():
+            print(f"Markdown gabungan: {index.parent / 'crawl.md'}")
 
 
 if __name__ == "__main__":

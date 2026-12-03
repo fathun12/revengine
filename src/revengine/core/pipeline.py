@@ -47,6 +47,8 @@ def save(report: Report) -> Path:
     (folder / "report.md").write_text(md, encoding="utf-8")
     (folder / "report.json").write_text(json_out.render(report), encoding="utf-8")
     (folder / "prompt.txt").write_text(prompt.render(md), encoding="utf-8")
+    if getattr(report, "markdown", ""):
+        (folder / "page.md").write_text(report.markdown, encoding="utf-8")
     copy_prompt = mirip.render(report)
     if copy_prompt:
         (folder / "prompt-mirip.txt").write_text(copy_prompt, encoding="utf-8")
