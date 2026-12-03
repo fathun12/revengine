@@ -319,6 +319,24 @@ DEFS = r"""
     grp(all('[class*="card"], article'), (c) => 'latar ' + bgOf(c) + ' | radius ' + c.borderTopLeftRadius + ' | padding ' + c.paddingTop + ' ' + c.paddingLeft + ' | border ' + c.borderTopWidth + ' ' + c.borderTopColor + ' | bayangan ' + c.boxShadow.slice(0, 70), 'kartu', 3);
     grp(all('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]), textarea, select'), box, 'input', 2);
     grp(all('nav, header'), (c) => 'latar ' + bgOf(c) + ' | posisi ' + c.position + ' | backdrop ' + (c.backdropFilter || 'none'), 'bar atas', 2);
+    const FP = ['outlineStyle', 'outlineWidth', 'outlineColor', 'outlineOffset', 'boxShadow', 'borderTopColor', 'backgroundColor', 'color', 'textDecorationLine'];
+    const FN = ['outline', 'tebal outline', 'warna outline', 'jarak outline', 'bayangan', 'warna border', 'latar', 'warna teks', 'garis bawah'];
+    const fdiff = new Map();
+    let ftested = 0;
+    for (const e of all(BTN + ', input:not([type="hidden"]), textarea, select, a[href]').filter(seeable).slice(0, 15)) {
+      const a = FP.map((p) => getComputedStyle(e)[p]);
+      e.focus({ preventScroll: true });
+      if (document.activeElement !== e) continue;
+      ftested++;
+      await sleep(150);
+      const b = FP.map((p) => getComputedStyle(e)[p]);
+      e.blur();
+      const ch = [];
+      FN.forEach((n, i) => { if (a[i] !== b[i]) ch.push(n + ' ' + String(a[i]).slice(0, 40) + ' -> ' + String(b[i]).slice(0, 40)); });
+      if (ch.length) bump(fdiff, e.tagName.toLowerCase() + ' | ' + ch.join('; '));
+    }
+    for (const [k, v] of [...fdiff].sort((x, y) => y[1] - x[1]).slice(0, 4)) out.comps.push('fokus | ' + k + ' | x' + v + ' dari ' + ftested + ' diuji');
+    if (ftested && !fdiff.size) out.comps.push('fokus | tidak ada perubahan gaya | ' + ftested + ' elemen diuji');
     const rad = new Map(), sh = new Map(), gp = new Map(), mw = new Map(), gr = new Map(), pd = new Map();
     for (const e of [...document.querySelectorAll('body *')].slice(0, 3000)) {
       const c = getComputedStyle(e);
@@ -741,7 +759,7 @@ def _structure_section(st: dict) -> Section:
         "Struktur UI", headline=f"{len(secs)} section, {len(typ)} gaya teks, {len(comps)} gaya komponen",
         summary=summary or ["Tidak ada struktur yang terbaca"], detail=detail,
         source="getComputedStyle dan getBoundingClientRect pada section halaman (pembungkus yang menutupi minimal 60% tinggi halaman ditelusuri ke dalam, header/footer di sampingnya ikut), elemen teks (h1-h6, p, a, button, li), komponen, dan maksimal 3000 elemen untuk token",
-        limit="satu lebar layar 1366x768; teks yang disembunyikan sampai digulir tetap dihitung; kelas penanda komponen ditebak dari nama (btn, button, cta, card); gaya hover dan state lain tidak ikut",
+        limit="satu lebar layar 1366x768; teks yang disembunyikan sampai digulir tetap dihitung; kelas penanda komponen ditebak dari nama (btn, button, cta, card); gaya hover dan state lain selain fokus tidak ikut; fokus dipicu lewat focus() dari skrip (bukan keyboard), jadi gaya khusus :focus-visible bisa tidak muncul",
         finding="pengamatan",
     )
 
