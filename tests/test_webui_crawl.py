@@ -18,9 +18,18 @@ def test_hover_section():
     report = webui.build_report("https://example.com/", {}, [], {}, [], hovers)
     text = "\n".join(line for s in report.sections for line in s.summary)
     assert "Efek hover" in [s.name for s in report.sections]
-    assert "1 dari 2 elemen" in text and "a.btn" in text and "background" in text
+    heads = " ".join(s.headline or "" for s in report.sections)
+    assert "1 dari 2 elemen" in heads and "a.btn" in text and "background" in text
 
 
 def test_framer_hint():
     report = webui.build_report("https://example.com/", {"markers": {"[data-projection-id]": 3}}, [], {})
     assert "Framer Motion" in "\n".join(report.sections[0].summary)
+
+def test_mirip_ui_prompt():
+    from revengine.render import mirip
+
+    hovers = [{"sel": "a.btn", "changed": {"background": ["a", "b"]}, "transition": "all 0.3s"}]
+    report = webui.build_report("https://example.com/", {}, [], {}, [], hovers)
+    text = mirip.render(report)
+    assert "Efek hover" in text and "animasi" in text.lower()

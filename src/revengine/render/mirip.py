@@ -31,6 +31,21 @@ Tugas pertamamu: (1) jelaskan dalam 5 kalimat aplikasi ini sebenarnya apa dan ba
 PETA APLIKASI (dari analisis otomatis):
 """
 
+UI_SECTIONS = ("Pustaka dan teknik", "Animasi CSS", "Animasi berjalan", "Reveal saat scroll", "Efek hover", "Desain")
+
+UI_INTRO = """Kamu adalah pemandu front-end yang sabar. Aku pemula dan memakai chat AI biasa (bukan agent). Aturan:
+- Bahasa Indonesia sehari-hari yang sederhana. Jawab singkat.
+- Satu langkah per jawaban, lalu tunggu hasilku.
+- Jangan menebak. Kalau butuh isi file tertentu, sebutkan nama file-nya, aku akan menempelkannya.
+- Jelaskan istilah teknis dengan contoh singkat.
+
+Tujuanku: membuat tampilan SENDIRI yang terasa mirip dengan situs di bawah (gerak, animasi, efek muncul saat scroll, efek hover, font, dan warna), dengan kode yang kamu tulis ulang, bukan salinan mentah.
+
+Tugas pertamamu: (1) jelaskan dalam 5 kalimat bagaimana gerak dan animasi situs ini dibangun, (2) usulkan cara paling mudah untukku meniru efek utamanya (CSS saja atau pustaka tertentu), (3) beri langkah pertama membuat satu efek sederhana dulu.
+
+HASIL PEMBACAAN UI (dari browser tanpa tampilan):
+"""
+
 NATIVE_HINT = (
     "Ini program native: nama asli fungsi hilang (FUN_*). Pohon panggilan dan string di atas adalah petunjuk "
     "tujuan tiap fungsi. Kalau butuh isi sebuah fungsi, minta aku memakai menu 'Tanya fungsi' "
@@ -38,11 +53,23 @@ NATIVE_HINT = (
 )
 
 
+def _render_ui(report: Report, ui) -> str:
+    out = [UI_INTRO, f"Situs: {report.file}"]
+    for s in ui:
+        out += ["", f"## {s.name}", *[f"- {line.rstrip()}" for line in s.summary]]
+        if s.limit:
+            out.append(f"- Batasan: {s.limit}")
+    folder = report.workdir or Path(".")
+    out += ["", f"Detail lengkap (keyframes, transisi, hover) ada di {folder}\\detail dan tangkapan layar di folder screens.", "Minta aku menempelkan file tertentu dari situ kalau kamu butuh."]
+    return "\n".join(out) + "\n"
+
+
 def render(report: Report) -> str:
     """Return the prompt text, or an empty string when the report has no app-structure sections."""
     parts = [s for s in report.sections if s.name in MAP_SECTIONS]
     if not parts:
-        return ""
+        ui = [s for s in report.sections if s.name in UI_SECTIONS]
+        return _render_ui(report, ui) if ui else ""
     out = [INTRO, f"File: {report.file}"]
     for s in parts:
         out += ["", f"## {s.name}", *[f"- {line.rstrip()}" for line in s.summary]]
