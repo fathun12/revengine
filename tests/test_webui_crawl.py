@@ -281,3 +281,12 @@ def test_crawl_reasons_parse_section_robots(monkeypatch, tmp_path):
     assert visited == ["https://a.com/", "https://a.com/ok"]
     for reason in ("anchor (#)", "diblokir robots.txt", "URL tidak valid"):
         assert reason in text
+
+
+def test_sitemap_urls_skip_unparseable_child(monkeypatch):
+    maps = {
+        "https://a.com/sitemap.xml": "<sitemapindex><sitemap><loc>http://[bad</loc></sitemap><sitemap><loc>https://a.com/s1.xml</loc></sitemap></sitemapindex>",
+        "https://a.com/s1.xml": "<urlset><url><loc>https://a.com/y</loc></url></urlset>",
+    }
+    monkeypatch.setattr(webui, "_get", lambda u: maps.get(u, ""))
+    assert webui._sitemap_urls("https://a.com/", None) == ["https://a.com/y"]

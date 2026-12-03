@@ -870,7 +870,10 @@ def _get(url: str) -> str:
 
 
 def _same_http(link: str, start: str) -> bool:
-    return urllib.parse.urlsplit(link).scheme in ("http", "https") and _site(link) == _site(start)
+    try:
+        return urllib.parse.urlsplit(link).scheme in ("http", "https") and _site(link) == _site(start)
+    except ValueError:
+        return False
 
 
 def _sitemap_urls(start: str, robots) -> list[str]:

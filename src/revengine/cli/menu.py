@@ -258,7 +258,7 @@ def _run_webui() -> None:
         return
     try:
         website.check_url(url, False)
-        raw = (questionary.text("Berapa halaman? (1 = hanya halaman ini, maksimal 20, sekitar 45 detik per halaman):", default="1").ask() or "1").strip()
+        raw = (questionary.text("Berapa halaman? (1 = hanya halaman ini, maksimal 1000, sekitar 45 detik per halaman):", default="1").ask() or "1").strip()
         count = int(raw) if raw.isdigit() else 1
         console.print(escape(webui.WARNING))
         console.print(escape(url))
