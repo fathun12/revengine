@@ -17,7 +17,7 @@ PLAN: dict[Kind, list[ModuleType]] = {
     Kind.PYC: [pyc, strings],
     Kind.RUNTIME_LOG: [runtime],
     Kind.SOURCE_DIR: [source],
-    Kind.MACHO: [macho, hardening, go, rust, electronfuse, strings],
+    Kind.MACHO: [macho, hardening, entrydisasm, go, rust, electronfuse, strings],
     Kind.SQLITE: [sqlite],
     Kind.WASM: [wasm, strings],
     Kind.GGUF: [model],

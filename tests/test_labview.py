@@ -39,7 +39,7 @@ def test_labview_no_diagram(tmp_path):
 
 
 def test_labview_bad_offsets(tmp_path):
-    head = b"RSRC\r\n" + struct.pack(">H", 3) + b"LVIN" + b"LBVW" + struct.pack(">4I", 9999, 64, 96, 10)
+    head = b"RSRC\r\n" + struct.pack(">H", 3) + b"LVIN" + b"LBVW" + struct.pack(">4I", 9999, 64, 200, 10)
     f = tmp_path / "c.vi"
     f.write_bytes(head + bytes(80))
     r = _rep()
