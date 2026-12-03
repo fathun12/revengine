@@ -284,6 +284,8 @@ def crawl_web_ui(
     allow_query: bool = False,
     hash_routes: bool = False,
     dedupe: bool = False,
+    max_path_depth: int | None = None,
+    scope_path: bool = False,
 ) -> str:
     """Read the UI and motion of several pages of ONE site (same host, max 20 pages, robots.txt respected) in a headless Edge/Chrome.
 
@@ -293,6 +295,7 @@ def crawl_web_ui(
     are regex lists tested on the URL path; max_depth counts link hops from the start page.
     allow_subdomains follows subdomains of the start host; allow_query follows URLs with a query string;
     hash_routes keeps #/route links as separate pages (SPA sites); dedupe treats http/https, www, trailing slash and index.html as one page.
+    max_path_depth skips links with more than N path segments; scope_path stays under the start URL's path (Firecrawl backward crawling off).
     Takes about 45 seconds per page. The pages' own JavaScript runs (no clicks, no typing), so
     confirm_run_page must be true. Use only on sites you may analyze. Local addresses are refused.
     """
@@ -310,6 +313,8 @@ def crawl_web_ui(
         allow_query=allow_query,
         hash_routes=hash_routes,
         dedupe=dedupe,
+        max_path_depth=max_path_depth,
+        scope_path=scope_path,
     )
     heads = [f"{report.report_id}: sections for get_section: {', '.join(_details(folder)) or '-'}" for report, folder in done]
     body = index.read_text(encoding="utf-8") if index else (done[0][1] / "report.md").read_text(encoding="utf-8")

@@ -1,7 +1,7 @@
 """Read a web page's UI and motion (animations, transitions, scroll reveals) in a headless browser.
 
 Usage:
-  python -m revengine.cli.webui_cli <url> [--ya] [--lokal] [--halaman=N] [--sitemap] [--depth=N] [--include=REGEX] [--exclude=REGEX] [--subdomain] [--query] [--hash] [--dedupe]
+  python -m revengine.cli.webui_cli <url> [--ya] [--lokal] [--halaman=N] [--sitemap] [--depth=N] [--include=REGEX] [--exclude=REGEX] [--subdomain] [--query] [--hash] [--dedupe] [--pathdepth=N] [--scope]
     --ya         skip the confirmation question
     --halaman=N  read up to N pages of the same site (default 1, maximum 20)
     --sitemap    also pick varied pages from the site's sitemap.xml
@@ -12,6 +12,8 @@ Usage:
     --query      also follow URLs with a query string (?page=2)
     --hash       keep #/route and #!/route links as separate pages (SPA sites)
     --dedupe     treat http/https, www, trailing slash and index.html as one page
+    --pathdepth=N  skip links deeper than N path segments (Firecrawl DEPTH_LIMIT)
+    --scope      stay under the start URL's path (Firecrawl backward crawling off)
     --lokal  allow localhost or private addresses
 """
 
@@ -34,6 +36,7 @@ def main() -> None:
     depth = next((int(a.split("=", 1)[1]) for a in args if a.startswith("--depth=") and a.split("=", 1)[1].isdigit()), None)
     includes = [a.split("=", 1)[1] for a in args if a.startswith("--include=")]
     excludes = [a.split("=", 1)[1] for a in args if a.startswith("--exclude=")]
+    pathdepth = next((int(a.split("=", 1)[1]) for a in args if a.startswith("--pathdepth=") and a.split("=", 1)[1].isdigit()), None)
     print(webui.WARNING)
     print(f"URL: {url}")
     if "--ya" not in args and input("Ketik 'ya' untuk lanjut: ").strip().lower() != "ya":
@@ -53,6 +56,8 @@ def main() -> None:
             allow_query="--query" in args,
             hash_routes="--hash" in args,
             dedupe="--dedupe" in args,
+            max_path_depth=pathdepth,
+            scope_path="--scope" in args,
         )
     except (ValueError, RuntimeError, TimeoutError) as exc:
         print(f"Gagal: {exc}")

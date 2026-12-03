@@ -175,6 +175,75 @@ def test_crawl_options_hash_query_dedupe(monkeypatch, tmp_path):
     assert visited == ["https://a.com/", "http://www.a.com/x/", "https://a.com/#/team", "https://a.com/p?page=2", "https://blog.a.com/z"]
 
 
+def test_scope_and_path_depth_helpers():
+    assert webui._scope("https://a.com/") == ("/", None)
+    assert webui._scope("https://a.com") == ("/", None)
+    assert webui._scope("https://a.com/docs/") == ("/docs/", None)
+    assert webui._scope("https://a.com/docs") == ("/docs/", "/docs")
+    assert webui._scope("https://a.com/docs/guide.md") == ("/docs/", None)
+    scope = webui._scope("https://a.com/docs")
+    assert webui._in_scope("/docs", scope) and webui._in_scope("/docs/x", scope)
+    assert not webui._in_scope("/docsearch", scope)
+    assert webui._path_depth("/a/b/index.html") == 2
+    assert webui._path_depth("/") == 0
+
+
+def test_crawl_scope_pathdepth_social(monkeypatch, tmp_path):
+    site = {
+        "https://a.com/docs": (
+            ["https://a.com/docs/x", "https://a.com/blog", "https://a.com/docs/x/y/z", "https://github.com/a", "https://b.com/"],
+            None,
+        ),
+        "https://a.com/docs/x": ([], None),
+    }
+    visited = _fake_crawl(monkeypatch, tmp_path, site)
+    _, _, _, index = webui.crawl("https://a.com/docs", 5, scope_path=True, max_path_depth=3)
+    text = index.read_text(encoding="utf-8")
+    assert visited == ["https://a.com/docs", "https://a.com/docs/x"]
+    for reason in ("di luar scope jalur awal", "melebihi kedalaman jalur", "media sosial", "beda situs"):
+        assert reason in text
+
+
+def test_sitemap_urls_follow_all_children_and_nested_xml(monkeypatch):
+    maps = {
+        "https://a.com/sitemap.xml": "<sitemapindex>" + "".join(f"<sitemap><loc>https://a.com/s{i}.xml</loc></sitemap>" for i in range(5)) + "</sitemapindex>",
+        "https://a.com/s0.xml": "<urlset><url><loc>https://a.com/p0</loc></url><url><loc>https://a.com/nested.xml.gz</loc></url></urlset>",
+        "https://a.com/nested.xml.gz": "<urlset><url><loc>https://a.com/deep</loc></url></urlset>",
+        "https://a.com/s1.xml": "<urlset><url><loc>https://a.com/p1</loc></url></urlset>",
+    }
+    monkeypatch.setattr(webui, "_get", lambda u: maps.get(u, ""))
+    assert webui._sitemap_urls("https://a.com/", None) == ["https://a.com/p0", "https://a.com/p1", "https://a.com/deep"]
+
+
+def test_get_decompresses_gz(monkeypatch):
+    import gzip
+
+    class Resp:
+        def __init__(self, data):
+            self.data = data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            return self.data
+
+    class Opener:
+        def __init__(self, data):
+            self.data = data
+
+        def open(self, req, timeout=10):
+            return Resp(self.data)
+
+    monkeypatch.setattr(webui.urllib.request, "build_opener", lambda *h: Opener(gzip.compress(b"<urlset></urlset>")))
+    assert webui._get("https://a.com/s.xml.gz") == "<urlset></urlset>"
+    monkeypatch.setattr(webui.urllib.request, "build_opener", lambda *h: Opener(b"<urlset></urlset>"))
+    assert webui._get("https://a.com/s.xml") == "<urlset></urlset>"
+
+
 def test_grid_columns_ignore_line_names():
     js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvStructure" in v)
     assert "ncol(cx.gridTemplateColumns)" in js and "ncol(c.gridTemplateColumns)" in js

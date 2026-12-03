@@ -17,6 +17,7 @@ import time
 import urllib.parse
 import urllib.request
 import urllib.robotparser
+import zlib
 from html import unescape as _unescape
 from pathlib import Path
 
@@ -764,7 +765,31 @@ REJECT_TEXT = {
     "exclude": "path cocok pola exclude",
     "depth": "melebihi kedalaman maksimal",
     "moved": "dialihkan ke situs lain",
+    "social": "media sosial atau layanan (github, instagram, discord, dll.)",
+    "pathdepth": "melebihi kedalaman jalur (jumlah segmen path)",
+    "scope": "di luar scope jalur awal (backward crawling)",
 }
+
+SOCIAL_HOSTS = ("facebook.com", "twitter.com", "linkedin.com", "instagram.com", "pinterest.com", "github.com", "calendly.com", "discord.gg", "discord.com")
+
+
+def _path_depth(path: str) -> int:
+    return len([s for s in path.split("/") if s and s not in ("index.php", "index.html")])
+
+
+def _scope(start: str) -> tuple[str, str | None]:
+    """(prefix, exact): the path a crawl stays under when it may not go backward (Firecrawl crawl_scope)."""
+    path = urllib.parse.urlsplit(start).path or "/"
+    if path.endswith("/"):
+        return path, None
+    cut = path.rfind("/") + 1
+    if re.search(r"\.[A-Za-z0-9]{2,}$", path[cut:]):
+        return path[:cut], None
+    return path + "/", path
+
+
+def _in_scope(path: str, scope: tuple[str, str | None]) -> bool:
+    return path == scope[1] or path.startswith(scope[0])
 
 
 def _reject(link: str, base: str, allow_query: bool = False, subdomains: bool = False) -> str:
@@ -774,7 +799,7 @@ def _reject(link: str, base: str, allow_query: bool = False, subdomains: bool = 
         return "scheme"
     host, root = _site(link), _site(base)
     if host != root and not (subdomains and host.endswith("." + root)):
-        return "external"
+        return "social" if any(d in link for d in SOCIAL_HOSTS) else "external"
     if s.path.lower().endswith(SKIP_EXT):
         return "file"
     if s.query and not allow_query:
@@ -816,8 +841,8 @@ def _delay(robots) -> float:
 
 LOC_RE = re.compile(r"<loc>\s*(?:<!\[CDATA\[)?\s*(.*?)\s*(?:\]\]>)?\s*</loc>", re.S | re.I)
 SITEMAP_MAX_URLS = 2000
-SITEMAP_MAX_FILES = 8
-SITEMAP_CHILDREN = 3
+SITEMAP_MAX_FILES = 25
+SITEMAP_MAX_UNZIPPED = 20_000_000
 
 
 class _SameSite(urllib.request.HTTPRedirectHandler):
@@ -832,7 +857,10 @@ class _SameSite(urllib.request.HTTPRedirectHandler):
 def _get(url: str) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": website.USER_AGENT})
     with urllib.request.build_opener(_SameSite).open(req, timeout=10) as r:
-        return r.read(2_000_000).decode("utf-8", "replace")
+        raw = r.read(2_000_000)
+    if url.lower().split("?", 1)[0].endswith(".gz"):
+        raw = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(raw, SITEMAP_MAX_UNZIPPED)
+    return raw.decode("utf-8", "replace")
 
 
 def _same_http(link: str, start: str) -> bool:
@@ -840,18 +868,18 @@ def _same_http(link: str, start: str) -> bool:
 
 
 def _sitemap_urls(start: str, robots) -> list[str]:
-    """Page URLs listed in the site's sitemap(s): robots.txt Sitemap lines or /sitemap.xml; one index level; same site only."""
+    """Page URLs listed in the site's sitemap(s): robots.txt Sitemap lines plus /sitemap.xml; every index child and nested .xml/.xml.gz is followed (max 25 files); same site only."""
     p = urllib.parse.urlsplit(start)
     try:
         listed = list(robots.site_maps() or []) if robots is not None else []
     except Exception:
         listed = []
-    todo = listed or [f"{p.scheme}://{p.netloc}/sitemap.xml"]
+    todo = listed + [f"{p.scheme}://{p.netloc}/sitemap.xml"]
     done_maps: set[str] = set()
     urls: list[str] = []
     while todo and len(done_maps) < SITEMAP_MAX_FILES and len(urls) < SITEMAP_MAX_URLS:
         sm = todo.pop(0)
-        if sm in done_maps or sm.lower().endswith(".gz") or not _same_http(sm, start):
+        if sm in done_maps or not _same_http(sm, start):
             continue
         done_maps.add(sm)
         try:
@@ -859,10 +887,10 @@ def _sitemap_urls(start: str, robots) -> list[str]:
         except Exception:
             continue
         locs = [_unescape(m) for m in LOC_RE.findall(text)]
-        if "<sitemapindex" in text.lower():
-            todo += locs[:SITEMAP_CHILDREN]
-        else:
-            urls += locs
+        index = "<sitemapindex" in text.lower()
+        sub = [u for u in locs if index or u.lower().endswith((".xml", ".xml.gz"))]
+        todo += sub
+        urls += [u for u in locs if not index and u not in sub]
     return urls[:SITEMAP_MAX_URLS]
 
 
@@ -938,12 +966,15 @@ def crawl(
     allow_query=False,
     hash_routes=False,
     dedupe=False,
+    max_path_depth=None,
+    scope_path=False,
 ):
     """Read up to max_pages pages of one site (same host, robots.txt respected).
     includes/excludes: regex lists tested on the path of discovered links; max_depth: link hops from the start page.
     use_sitemap: also queue varied pages listed in the site's sitemap (they count as one hop from the start page).
     allow_subdomains: also follow subdomains of the start host; allow_query: follow URLs that have a query string;
     hash_routes: keep #/route and #!/route fragments as separate pages; dedupe: treat http/https, www, trailing slash and index.html as one page.
+    max_path_depth: skip links with more than N path segments (absolute, Firecrawl DEPTH_LIMIT); scope_path: stay under the start URL's path (Firecrawl backward crawling off).
     The start URL is read even if robots.txt disallows it, because you gave it explicitly.
     Returns (pages, skipped, failed, index_path)."""
     from revengine.core.pipeline import save
@@ -955,6 +986,15 @@ def crawl(
         return _canon(u) if dedupe else u
 
     inc_re, exc_re = _compile(includes), _compile(excludes)
+    scope = _scope(url) if scope_path else None
+
+    def path_why(n: str) -> str:
+        p = urllib.parse.urlsplit(n).path or "/"
+        if max_path_depth is not None and _path_depth(p) > max_path_depth:
+            return "pathdepth"
+        if scope and not _in_scope(p, scope):
+            return "scope"
+        return _path_reject(n, inc_re, exc_re)
     limit = max(1, min(int(max_pages), MAX_PAGES))
     robots = _robots(url) if limit > 1 else None
     delay = _delay(robots)
@@ -964,7 +1004,7 @@ def crawl(
         website.check_url(url, allow_local)
         raw = _sitemap_urls(url, robots)
         sitemap_count = len(raw)
-        ok = [u for u in raw if not _reject(u, url, allow_query, allow_subdomains) and not _path_reject(norm(u), inc_re, exc_re)]
+        ok = [u for u in raw if not _reject(u, url, allow_query, allow_subdomains) and not path_why(norm(u))]
         extra = _diverse(ok, limit)
     queue, seen = [(url, 0)], {key(norm(url))}
     pages, skipped, failed = [], [], []
@@ -991,11 +1031,12 @@ def crawl(
             failed.append((cur, str(exc)))
             continue
         landed = _landed(report, cur, hash_routes)
-        if _reject(landed, base, True, allow_subdomains) == "external":
+        if _reject(landed, base, True, allow_subdomains) in ("external", "social"):
             if cur != url:
                 rejected[cur] = "moved"
                 continue
             base = landed
+            scope = _scope(landed) if scope_path else None
             robots = _robots(landed) if limit > 1 else None
             delay = _delay(robots)
         if key(landed) in done:
@@ -1015,7 +1056,7 @@ def crawl(
             n = norm(link)
             if key(n) in seen:
                 continue
-            why = "depth" if max_depth is not None and depth + 1 > max_depth else _path_reject(n, inc_re, exc_re)
+            why = "depth" if max_depth is not None and depth + 1 > max_depth else path_why(n)
             if why:
                 rejected.setdefault(n, why)
                 continue
