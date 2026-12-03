@@ -9,7 +9,7 @@ from mcp.server.fastmcp import FastMCP
 
 from revengine.adapters import source
 from revengine.cli.source_cli import _fetch
-from revengine.core import blueprint, bundle, compare, flow, frida_run, query, readcode
+from revengine.core import blueprint, bundle, compare, flow, frida_run, query, readcode, webui
 from revengine.core.doctor import run_checks
 from revengine.core.engines import describe, detect_game
 from revengine.core.config import WORKSPACE
@@ -249,6 +249,23 @@ def frida_capture(
         raise ValueError("confirm_offline must be true: only single-player or offline software without anti-cheat")
     report = frida_run.capture(process, frida_run.script_for(kind, module, target), f"{kind} {module} {target}".strip(), seconds)
     folder = save(report)
+    sections = ", ".join(_details(folder)) or "-"
+    md = (folder / "report.md").read_text(encoding="utf-8")
+    return f"report_id: {folder.name}\nsections for get_section: {sections}\n\n{md}"
+
+
+@mcp.tool()
+def inspect_web_ui(url: str, confirm_run_page: bool = False) -> str:
+    """Read a web page's UI and motion in a headless Edge/Chrome: libraries, CSS animations, running animations, scroll reveals, design tokens, screenshots.
+
+    The page's own JavaScript runs and the page is scrolled automatically (no clicks, no typing).
+    confirm_run_page must be true. Use only on sites you may analyze. Local addresses are refused.
+    """
+    if not confirm_run_page:
+        raise ValueError("confirm_run_page must be true: the page's JavaScript will run in a headless browser")
+    report, shots = webui.capture(url.strip().strip('"'), False)
+    folder = save(report)
+    webui.write_shots(folder, shots)
     sections = ", ".join(_details(folder)) or "-"
     md = (folder / "report.md").read_text(encoding="utf-8")
     return f"report_id: {folder.name}\nsections for get_section: {sections}\n\n{md}"

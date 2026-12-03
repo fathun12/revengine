@@ -15,7 +15,7 @@ from rich.table import Table
 
 from revengine import __version__
 from revengine.cli import doctor_cli, frida_cli, memscan_cli, source_cli
-from revengine.core import blueprint, flow, frida_run, query, website
+from revengine.core import blueprint, flow, frida_run, query, webui, website
 from revengine.core.config import WORKSPACE
 from revengine.core.detect import detect
 from revengine.core.pipeline import analyze, save
@@ -251,6 +251,30 @@ def _run_website() -> None:
         console.print("[green]Prompt Lanjutan sudah disalin. Tekan Ctrl+V di chat AI.[/green]")
 
 
+def _run_webui() -> None:
+    """Read a page's UI and motion in a headless browser. The page's own JavaScript runs, so ask first."""
+    url = (questionary.text("URL halaman:").ask() or "").strip().strip('"')
+    if not url:
+        return
+    try:
+        website.check_url(url, False)
+        console.print(escape(webui.WARNING))
+        console.print(escape(url))
+        if not questionary.confirm("Lanjut?", default=False).ask():
+            console.print("Dibatalkan.")
+            return
+        with console.status("Membuka browser dan menggulir halaman... (sekitar 30 detik)"):
+            report, shots = webui.capture(url, False)
+            folder = save(report)
+            webui.write_shots(folder, shots)
+    except Exception as exc:
+        console.print(f"[red]Gagal:[/red] {escape(str(exc))}")
+        return
+    _show_result(report, folder)
+    if (folder / "prompt.txt").is_file() and _copy_to_clipboard(folder / "prompt.txt"):
+        console.print("[green]Prompt Lanjutan sudah disalin. Tekan Ctrl+V di chat AI.[/green]")
+
+
 def main() -> None:
     console.print(f"[bold]revengine[/bold] [dim]v{__version__}[/dim]\n")
     report: Report | None = None
@@ -263,6 +287,7 @@ def main() -> None:
                     questionary.Choice("Analisis file", "file"),
                     questionary.Choice("Proyek kode sumber (folder, zip, GitHub)", "source"),
                     questionary.Choice("Website dari URL", "website"),
+                    questionary.Choice("Website: UI dan animasi (browser)", "webui"),
                     questionary.Choice("Cari nilai di memori game", "memscan"),
                     questionary.Choice("Cek setup", "doctor"),
                     questionary.Choice("Riwayat investigasi", "history"),
@@ -289,6 +314,9 @@ def main() -> None:
                 continue
             if start == "website":
                 _run_website()
+                continue
+            if start == "webui":
+                _run_webui()
                 continue
             if start == "memscan":
                 memscan_cli.main()

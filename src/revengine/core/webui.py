@@ -1,0 +1,493 @@
+"""Read a web page's UI and motion (CSS animations, transitions, scroll reveals) with a headless Edge/Chrome.
+The page's own JavaScript runs; nothing is clicked or typed. Only scrolling. Uses the network (URL given only)."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from revengine.core import website
+from revengine.core.config import WORKSPACE
+from revengine.core.detect import Kind
+from revengine.core.report import Report, Section
+
+WARNING = (
+    "Halaman akan DIBUKA di browser tanpa tampilan (Edge/Chrome). JavaScript milik situs ikut berjalan "
+    "dan halaman digulir otomatis. Tidak ada klik atau pengisian form. Pakai hanya untuk situs yang boleh kamu analisis."
+)
+CALL_TIMEOUT = 120
+LOAD_TIMEOUT = 30
+MAX_STEPS = 40
+LIB_RE = re.compile(
+    r"(?<![A-Za-z])(gsap|scrolltrigger|lenis|locomotive|aos|anime|three|lottie|swiper|framer|splitting|barba|scrollreveal|rellax|pixi|spline|rive)(?![A-Za-z])",
+    re.I,
+)
+
+HOOK = r"""
+(() => { try {
+  const L = window.__rv = { waapi: [], io: 0, ioOpts: [], scroll: 0, wheel: 0, mousemove: 0, pointermove: 0, raf: 0 };
+  const nm = (e) => { try { return (e.tagName || '') + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : ''); } catch (x) { return '?'; } };
+  const A = Element.prototype.animate;
+  if (A) Element.prototype.animate = function (k, o) {
+    try { if (L.waapi.length < 60) L.waapi.push({ el: nm(this), kf: JSON.stringify(k).slice(0, 300), opt: JSON.stringify(o).slice(0, 200) }); } catch (x) {}
+    return A.apply(this, arguments);
+  };
+  const IO = window.IntersectionObserver;
+  if (IO) {
+    const W = function (cb, opt) { L.io++; try { if (L.ioOpts.length < 10) L.ioOpts.push(JSON.stringify(opt || {}).slice(0, 120)); } catch (x) {} return new IO(cb, opt); };
+    W.prototype = IO.prototype;
+    window.IntersectionObserver = W;
+  }
+  const AE = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (t) {
+    if (t === 'scroll' || t === 'wheel' || t === 'mousemove' || t === 'pointermove') L[t]++;
+    return AE.apply(this, arguments);
+  };
+  const R = window.requestAnimationFrame;
+  window.requestAnimationFrame = function (f) { L.raf++; return R.call(window, f); };
+} catch (x) {} })();
+"""
+
+DEFS = r"""
+(() => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const sel = (e) => {
+    if (!e || !e.tagName) return '?';
+    let s = e.tagName.toLowerCase();
+    if (e.id) s += '#' + e.id;
+    const c = typeof e.className === 'string' ? e.className.trim().split(/\s+/).filter(Boolean).slice(0, 3) : [];
+    if (c.length) s += '.' + c.join('.');
+    return s.slice(0, 80);
+  };
+  const bump = (m, k) => m.set(k, (m.get(k) || 0) + 1);
+  const top = (m, n) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => k + ' x' + v);
+  const snap = (e) => { const c = getComputedStyle(e); return { o: c.opacity, t: c.transform, v: c.visibility, f: c.filter, p: c.clipPath }; };
+  const key = (s) => s.o + '|' + s.t + '|' + s.v + '|' + s.f + '|' + s.p;
+  const clsOf = (e) => (typeof e.className === 'string' ? e.className : '');
+  let tracked = [];
+  let stepNo = 0;
+
+  window.__rvPrep = async () => {
+    tracked = []; stepNo = 0;
+    window.scrollTo(0, 0); await sleep(300);
+    const out = {};
+    out.title = document.title.slice(0, 120);
+    out.vw = innerWidth; out.vh = innerHeight;
+    out.scrollHeight = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
+    const g = ['gsap', 'ScrollTrigger', 'Lenis', 'lenis', 'AOS', 'anime', 'THREE', 'lottie', 'bodymovin', 'LocomotiveScroll', 'ScrollReveal', 'Swiper', 'WOW', 'Splitting', 'SplitType', 'Rellax', 'barba', 'Vivus', 'particlesJS', 'PIXI', 'Matter', 'ScrollMagic', 'TweenMax', 'TweenLite', 'Webflow', 'jQuery', 'React', 'Vue', '__NEXT_DATA__', '__NUXT__'];
+    out.globals = g.filter((k) => { try { return typeof window[k] !== 'undefined'; } catch (x) { return false; } });
+    const markerSel = ['[data-aos]', '[data-scroll]', '[data-scroll-container]', '[data-sal]', '[data-wow-delay]', '.wow', '.swiper', '[data-framer-name]', '[data-w-id]', 'canvas', 'video', 'svg', 'lottie-player', 'dotlottie-player', '[class*="reveal"]', '[class*="fade"]', '[class*="parallax"]', '[class*="marquee"]'];
+    out.markers = {};
+    for (const s of markerSel) { try { out.markers[s] = document.querySelectorAll(s).length; } catch (x) {} }
+    const r0 = window.__rv ? window.__rv.raf : 0;
+    await sleep(1000);
+    out.rafPerSec = (window.__rv ? window.__rv.raf : 0) - r0;
+    out.hook = window.__rv ? JSON.parse(JSON.stringify(window.__rv)) : {};
+    out.scripts = [...document.scripts].map((s) => s.src).filter(Boolean).slice(0, 80);
+    out.styles = [...document.querySelectorAll('link[rel~="stylesheet"]')].map((l) => l.href).slice(0, 40);
+
+    const kf = [], media = new Set(), vars = {}, fontFaces = [];
+    const rules = { transition: 0, animation: 0, timeline: 0, sticky: 0, snap: 0, smooth: 0, willChange: 0, backdrop: 0, clip: 0 };
+    let blocked = 0;
+    const has = (s, names) => names.some((n) => s.getPropertyValue(n));
+    const walk = (list) => {
+      for (const r of list) {
+        if (r instanceof CSSKeyframesRule) {
+          if (kf.length < 80) kf.push({ name: r.name, frames: [...r.cssRules].map((f) => f.keyText + '{' + f.style.cssText + '}').join(' ').slice(0, 500) });
+        } else if (r instanceof CSSMediaRule) {
+          media.add(r.conditionText || r.media.mediaText); walk(r.cssRules);
+        } else if (r instanceof CSSFontFaceRule) {
+          const f = r.style.getPropertyValue('font-family').replace(/["']/g, '');
+          if (f && !fontFaces.includes(f) && fontFaces.length < 20) fontFaces.push(f);
+        } else if (r instanceof CSSStyleRule) {
+          const s = r.style;
+          if (has(s, ['transition', 'transition-property', 'transition-duration'])) rules.transition++;
+          if (has(s, ['animation', 'animation-name'])) rules.animation++;
+          if (has(s, ['animation-timeline', 'scroll-timeline', 'view-timeline', 'scroll-timeline-name', 'view-timeline-name'])) rules.timeline++;
+          if (s.getPropertyValue('position') === 'sticky') rules.sticky++;
+          if (s.getPropertyValue('scroll-snap-type')) rules.snap++;
+          if (s.getPropertyValue('scroll-behavior') === 'smooth') rules.smooth++;
+          if (s.getPropertyValue('will-change')) rules.willChange++;
+          if (has(s, ['backdrop-filter', '-webkit-backdrop-filter'])) rules.backdrop++;
+          if (s.getPropertyValue('clip-path')) rules.clip++;
+          if (/^(:root|html|body)$/.test(r.selectorText || '')) {
+            for (let i = 0; i < s.length; i++) {
+              const p = s[i];
+              if (p.startsWith('--') && Object.keys(vars).length < 60) vars[p] = s.getPropertyValue(p).trim().slice(0, 60);
+            }
+          }
+          if (r.cssRules && r.cssRules.length) walk(r.cssRules);
+        } else if (r.cssRules) {
+          walk(r.cssRules);
+        }
+      }
+    };
+    for (const sh of [...document.styleSheets, ...(document.adoptedStyleSheets || [])]) { try { walk(sh.cssRules); } catch (x) { blocked++; } }
+    out.keyframes = kf; out.rules = rules; out.media = [...media].slice(0, 40); out.vars = vars; out.fontFaces = fontFaces; out.blockedSheets = blocked;
+
+    const els = [...document.querySelectorAll('body *')].slice(0, 4000);
+    const trans = new Map(), anim = new Map(), fonts = new Map(), colors = new Map();
+    const layout = { flex: 0, grid: 0, fixed: 0, sticky: 0 };
+    let willChange = 0, timelineEls = 0;
+    const hint = /reveal|fade|aos|animate|appear|in-view|inview|scroll-|slide|zoom/i;
+    for (const e of els) {
+      const cs = getComputedStyle(e);
+      if (cs.transitionDuration && cs.transitionDuration.split(',').some((x) => parseFloat(x) > 0)) bump(trans, cs.transitionProperty + ' | ' + cs.transitionDuration + ' | ' + cs.transitionTimingFunction);
+      if (cs.animationName && cs.animationName !== 'none') bump(anim, cs.animationName + ' | ' + cs.animationDuration + ' | ' + cs.animationTimingFunction + ' | ulang ' + cs.animationIterationCount + ' | tunda ' + cs.animationDelay);
+      if (cs.willChange && cs.willChange !== 'auto') willChange++;
+      if (cs.animationTimeline && cs.animationTimeline !== 'auto') timelineEls++;
+      bump(fonts, cs.fontFamily.split(',')[0].trim().replace(/["']/g, ''));
+      if (cs.color) bump(colors, cs.color);
+      if (cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)') bump(colors, cs.backgroundColor);
+      if (cs.display.indexOf('flex') >= 0) layout.flex++;
+      if (cs.display.indexOf('grid') >= 0) layout.grid++;
+      if (cs.position === 'fixed') layout.fixed++;
+      if (cs.position === 'sticky') layout.sticky++;
+      const maybe = parseFloat(cs.opacity) < 0.99 || cs.visibility === 'hidden' || cs.transform !== 'none' || cs.filter !== 'none' || cs.clipPath !== 'none' || hint.test(clsOf(e));
+      if (maybe && tracked.length < 800) {
+        const r = e.getBoundingClientRect();
+        if (r.width >= 8 && r.height >= 8) { const s0 = snap(e); tracked.push({ e, s0, last: key(s0), cur: s0, cls0: clsOf(e), changes: 0, first: -1 }); }
+      }
+    }
+    out.transitions = top(trans, 40); out.animations = top(anim, 40); out.fonts = top(fonts, 8); out.colors = top(colors, 12);
+    out.layout = layout; out.willChange = willChange; out.timelineEls = timelineEls; out.tracked = tracked.length;
+    out.running = document.getAnimations().slice(0, 80).map((a) => {
+      const ef = a.effect; let tm = {}, kfs = [];
+      try { tm = ef.getTiming(); } catch (x) {}
+      try { kfs = ef.getKeyframes().slice(0, 6).map((k) => { const o = {}; for (const p in k) { if (p !== 'computedOffset' && p !== 'composite') o[p] = String(k[p]).slice(0, 50); } return o; }); } catch (x) {}
+      return { kind: a.constructor.name, name: a.animationName || a.transitionProperty || a.id || '', target: sel(ef && ef.target), duration: String(tm.duration), delay: tm.delay, easing: tm.easing, iterations: String(tm.iterations), direction: tm.direction, state: a.playState, keyframes: kfs };
+    });
+    return JSON.stringify(out);
+  };
+
+  window.__rvStep = async (y) => {
+    window.scrollTo(0, y); await sleep(350); stepNo++;
+    for (const t of tracked) {
+      const s = snap(t.e), k = key(s);
+      if (k !== t.last) { t.changes++; if (t.first < 0) t.first = stepNo - 1; t.last = k; t.cur = s; }
+    }
+    return JSON.stringify({ y: Math.round(window.scrollY), anims: document.getAnimations().length });
+  };
+
+  window.__rvFinal = async () => {
+    window.scrollTo(0, 0); await sleep(900);
+    const res = [];
+    for (const t of tracked) {
+      if (t.changes === 0) continue;
+      const c1 = clsOf(t.e).split(/\s+/).filter(Boolean), c0 = t.cls0.split(/\s+/).filter(Boolean);
+      const added = c1.filter((x) => !c0.includes(x)).slice(0, 4), removed = c0.filter((x) => !c1.includes(x)).slice(0, 4);
+      const kind = added.length || removed.length ? 'kelas berubah' : t.changes >= 4 ? 'terkait scroll (parallax/scrub)' : 'transisi/animasi';
+      res.push({ el: sel(t.e), kind, first: t.first, changes: t.changes, from: t.s0, to: t.cur, added, removed, reverts: key(snap(t.e)) === key(t.s0) });
+    }
+    res.sort((a, b) => a.first - b.first);
+    return JSON.stringify({ tracked: tracked.length, reveals: res.slice(0, 300) });
+  };
+  return 'ok';
+})()
+"""
+
+
+def find_browser() -> str | None:
+    env = os.environ.get("REVENGINE_BROWSER", "")
+    if env and Path(env).is_file():
+        return env
+    for var in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+        root = os.environ.get(var, "")
+        for rel in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
+            if root and (Path(root) / rel).is_file():
+                return str(Path(root) / rel)
+    return shutil.which("msedge") or shutil.which("chrome")
+
+
+class _Cdp:
+    def __init__(self, url: str) -> None:
+        try:
+            import websocket
+        except ImportError as exc:
+            raise RuntimeError("Library websocket-client belum terpasang: pip install websocket-client") from exc
+        self._ws_mod = websocket
+        self.ws = websocket.create_connection(url, timeout=CALL_TIMEOUT, suppress_origin=True)
+        self.n = 0
+        self.events: list[str] = []
+
+    def _read(self, timeout: float):
+        self.ws.settimeout(timeout)
+        try:
+            return json.loads(self.ws.recv())
+        except self._ws_mod.WebSocketTimeoutException:
+            return None
+
+    def call(self, method: str, **params):
+        self.n += 1
+        mine = self.n
+        self.ws.send(json.dumps({"id": mine, "method": method, "params": params}))
+        while True:
+            msg = self._read(CALL_TIMEOUT)
+            if msg is None:
+                raise TimeoutError(f"{method}: tidak ada jawaban dari browser")
+            if msg.get("id") == mine:
+                if "error" in msg:
+                    raise RuntimeError(f"{method}: {msg['error'].get('message')}")
+                return msg.get("result", {})
+            if "method" in msg:
+                self.events.append(msg["method"])
+
+    def wait(self, event: str, seconds: float) -> bool:
+        end = time.time() + seconds
+        while event not in self.events and time.time() < end:
+            msg = self._read(0.5)
+            if msg and "method" in msg:
+                self.events.append(msg["method"])
+        return event in self.events
+
+    def js(self, expression: str):
+        r = self.call("Runtime.evaluate", expression=expression, awaitPromise=True, returnByValue=True)
+        if "exceptionDetails" in r:
+            d = r["exceptionDetails"]
+            raise RuntimeError((d.get("exception") or {}).get("description") or d.get("text", "kesalahan JavaScript"))
+        return r["result"].get("value")
+
+    def close(self) -> None:
+        try:
+            self.ws.close()
+        except Exception:
+            pass
+
+
+def _free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def _target_ws(port: int) -> str:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    end = time.time() + 20
+    while time.time() < end:
+        try:
+            with opener.open(f"http://127.0.0.1:{port}/json/list", timeout=2) as r:
+                for t in json.load(r):
+                    if t.get("type") == "page" and t.get("webSocketDebuggerUrl"):
+                        return t["webSocketDebuggerUrl"]
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.3)
+    raise RuntimeError("Browser tidak merespons dalam 20 detik")
+
+
+def _shot(cdp: _Cdp) -> bytes:
+    return base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
+
+
+def capture(url: str, allow_local: bool = False, settle: float = 1.5) -> tuple[Report, dict[str, bytes]]:
+    website.check_url(url, allow_local)
+    exe = find_browser()
+    if not exe:
+        raise ValueError("Edge atau Chrome tidak ditemukan. Isi variabel lingkungan REVENGINE_BROWSER dengan path msedge.exe.")
+    profile = tempfile.mkdtemp(prefix="revengine-web-")
+    port = _free_port()
+    proc = subprocess.Popen(
+        [exe, "--headless=new", f"--remote-debugging-port={port}", "--remote-allow-origins=*", f"--user-data-dir={profile}",
+         "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio", "--hide-scrollbars",
+         "--window-size=1366,768", "about:blank"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    cdp: _Cdp | None = None
+    try:
+        cdp = _Cdp(_target_ws(port))
+        cdp.call("Page.enable")
+        cdp.call("Emulation.setDeviceMetricsOverride", width=1366, height=768, deviceScaleFactor=1, mobile=False)
+        try:
+            cdp.call("Browser.setDownloadBehavior", behavior="deny")
+        except RuntimeError:
+            pass
+        cdp.call("Page.addScriptToEvaluateOnNewDocument", source=HOOK)
+        nav = cdp.call("Page.navigate", url=url)
+        if nav.get("errorText"):
+            raise ValueError(f"Browser gagal membuka halaman: {nav['errorText']}")
+        cdp.wait("Page.loadEventFired", LOAD_TIMEOUT)
+        time.sleep(settle)
+        cdp.js(DEFS)
+        prep = json.loads(cdp.js("window.__rvPrep()"))
+        vh, height = max(int(prep.get("vh") or 768), 1), int(prep.get("scrollHeight") or 0)
+        max_y = max(height - vh, 0)
+        count = min(MAX_STEPS, math.ceil(max_y / (vh * 0.7)) + 1) if max_y else 1
+        ys = [min(int(i * vh * 0.7), max_y) for i in range(count)]
+        marks = {0, count // 2, count - 1}
+        steps: list[dict] = []
+        shots: dict[str, bytes] = {}
+        for i, y in enumerate(ys):
+            steps.append(json.loads(cdp.js(f"window.__rvStep({y})")))
+            if i in marks:
+                shots[f"{i + 1:02d}-y{y}.png"] = _shot(cdp)
+        final = json.loads(cdp.js("window.__rvFinal()"))
+    finally:
+        if cdp is not None:
+            cdp.close()
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+        shutil.rmtree(profile, ignore_errors=True)
+    report = build_report(url, prep, steps, final, sorted(shots))
+    report.workdir = WORKSPACE / report.report_id
+    return report, shots
+
+
+def write_shots(folder: Path, shots: dict[str, bytes]) -> None:
+    target = Path(folder) / "screens"
+    target.mkdir(parents=True, exist_ok=True)
+    for name, data in shots.items():
+        (target / name).write_bytes(data)
+
+
+def _short(text: str, n: int = 40) -> str:
+    return text if len(text) <= n else text[: n - 3] + "..."
+
+
+def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_names=()) -> Report:
+    parts = urllib.parse.urlsplit(url)
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", (parts.hostname or "site") + parts.path.rstrip("/"))[:75] + "-ui"
+    g = prep.get
+    hook = g("hook") or {}
+    waapi = hook.get("waapi") or []
+    sections: list[Section] = []
+
+    libs = sorted({m.group(1).lower() for u in (g("scripts") or []) for m in LIB_RE.finditer(u)})
+    markers = {k: v for k, v in (g("markers") or {}).items() if v}
+    raf = int(g("rafPerSec") or 0)
+    lines = []
+    if g("globals"):
+        lines.append("Objek global pustaka (terlihat di halaman): " + ", ".join(g("globals")))
+    if libs:
+        lines.append("Nama pustaka di URL skrip (DUGAAN dari nama berkas): " + ", ".join(libs))
+    if markers:
+        lines.append("Penanda di HTML: " + ", ".join(f"{k} x{v}" for k, v in markers.items()))
+    io_opts = hook.get("ioOpts") or []
+    lines.append(f"IntersectionObserver dibuat {hook.get('io', 0)}x" + (f" (opsi: {'; '.join(io_opts[:3])})" if io_opts else ""))
+    lines.append(f"Listener: scroll {hook.get('scroll', 0)}, wheel {hook.get('wheel', 0)}, mousemove {hook.get('mousemove', 0)}, pointermove {hook.get('pointermove', 0)}")
+    lines.append(f"requestAnimationFrame ~{raf}/detik saat halaman diam" + (" (ada loop animasi terus-menerus)" if raf >= 20 else ""))
+    lines.append(f"Element.animate (Web Animations API) dipanggil {len(waapi)}x")
+    sections.append(
+        Section(
+            "Pustaka dan teknik", headline=f"IO {hook.get('io', 0)}x, rAF {raf}/dtk, {len(g('globals') or [])} objek pustaka", summary=lines,
+            detail=list(g("scripts") or []) + list(g("styles") or []),
+            source="pengait yang dipasang sebelum skrip situs berjalan + pemeriksaan objek global dan HTML",
+            limit="hanya yang terjadi di satu muatan halaman; nama pustaka dari URL hanyalah dugaan; kode yang di-bundle bisa menyembunyikan pustaka",
+            finding="pengamatan",
+        )
+    )
+
+    rules = g("rules") or {}
+    kf = g("keyframes") or []
+    css = [
+        f"@keyframes: {len(kf)}" + (f" ({', '.join(k['name'] for k in kf[:15])})" if kf else ""),
+        f"Aturan CSS: transition {rules.get('transition', 0)}, animation {rules.get('animation', 0)}, scroll/view timeline {rules.get('timeline', 0)}, "
+        f"sticky {rules.get('sticky', 0)}, scroll-snap {rules.get('snap', 0)}, scroll-behavior smooth {rules.get('smooth', 0)}, "
+        f"will-change {rules.get('willChange', 0)}, backdrop-filter {rules.get('backdrop', 0)}, clip-path {rules.get('clip', 0)}",
+        f"Elemen dengan will-change: {g('willChange') or 0}; elemen dengan animation-timeline bukan auto: {g('timelineEls') or 0}",
+    ]
+    if g("transitions"):
+        css += ["Transisi terpakai (properti | durasi | easing):"] + [f"  {t}" for t in g("transitions")[:10]]
+    if g("animations"):
+        css += ["Animasi CSS terpasang (nama | durasi | easing | ulang | tunda):"] + [f"  {a}" for a in g("animations")[:10]]
+    if g("blockedSheets"):
+        css.append(f"Stylesheet lintas-asal yang tidak bisa dibaca: {g('blockedSheets')}")
+    sections.append(
+        Section(
+            "Animasi CSS", headline=f"{len(kf)} keyframes, {rules.get('transition', 0)} aturan transition", summary=css,
+            detail=[f"@keyframes {k['name']}: {k['frames']}" for k in kf] + list(g("transitions") or []) + list(g("animations") or []),
+            source="CSSOM (document.styleSheets) dan getComputedStyle atas maksimal 4000 elemen",
+            limit="stylesheet lintas-asal tidak terbaca; animasi yang hanya muncul saat hover, klik, atau ukuran layar lain tidak terlihat",
+            finding="pengamatan",
+        )
+    )
+
+    run = []
+    for a in g("running") or []:
+        frames = " → ".join(", ".join(f"{k}:{v}" for k, v in f.items()) for f in a.get("keyframes", []))
+        run.append(
+            f"{a.get('kind')} {a.get('name') or '-'} → {a.get('target')} | {a.get('duration')}ms tunda {a.get('delay')} {a.get('easing')} "
+            f"ulang {a.get('iterations')} {a.get('state')} | {frames}"
+        )
+    run += [f"Element.animate {w['el']} | {w['kf']} | {w['opt']}" for w in waapi]
+    sections.append(
+        Section(
+            "Animasi berjalan", headline=f"{len(g('running') or [])} animasi aktif, {len(waapi)} panggilan Element.animate",
+            summary=run[:20] + ([f"... (+{len(run) - 20} lagi, lihat detail)"] if len(run) > 20 else []) or ["Tidak ada animasi aktif saat dicuplik"],
+            detail=run, source="document.getAnimations() sesudah halaman dimuat + pengait Element.animate",
+            limit="hanya cuplikan satu saat setelah muat; animasi yang dipicu scroll atau interaksi ada di bagian Reveal saat scroll",
+            finding="pengamatan",
+        )
+    )
+
+    reveals = final.get("reveals") or []
+    kinds: dict[str, int] = {}
+    for r in reveals:
+        kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
+    rows = []
+    for r in reveals:
+        extra = (f" | kelas +{','.join(r['added'])}" if r.get("added") else "") + (f" -{','.join(r['removed'])}" if r.get("removed") else "")
+        rows.append(
+            f"{r['el']} | {r['kind']} | langkah {r['first']} | opacity {r['from']['o']}→{r['to']['o']} | "
+            f"transform {_short(r['from']['t'])}→{_short(r['to']['t'])}{extra} | {'kembali saat digulir naik' if r.get('reverts') else 'tetap'}"
+        )
+    head = [
+        f"Dipantau {final.get('tracked', 0)} elemen; {len(reveals)} berubah saat digulir (tinggi halaman {prep.get('scrollHeight')}px, {len(steps)} langkah)",
+        "Jumlah animasi aktif tiap langkah scroll: " + ",".join(str(s.get("anims")) for s in steps),
+    ]
+    if kinds:
+        head.append("Jenis: " + ", ".join(f"{k} x{v}" for k, v in kinds.items()))
+    sections.append(
+        Section(
+            "Reveal saat scroll", headline=f"{len(reveals)} elemen berubah saat digulir", summary=head + rows[:25] + ([f"... (+{len(rows) - 25} lagi, lihat detail)"] if len(rows) > 25 else []),
+            detail=rows, source="gulir bertahap (sekitar 0,7 tinggi layar per langkah, jeda 350 ms) sambil membandingkan opacity, transform, visibility, filter, clip-path, dan kelas",
+            limit="jenis (reveal, parallax) disimpulkan dari pola perubahan; jeda 350 ms bisa melewatkan animasi cepat; lebar layar tetap 1366x768; tidak ada hover atau klik",
+            finding="turunan",
+        )
+    )
+
+    layout = g("layout") or {}
+    design = [f"Judul: {g('title') or '(kosong)'}", f"Layar uji: {g('vw')}x{g('vh')}"]
+    if g("fonts"):
+        design.append("Font teratas: " + ", ".join(g("fonts")))
+    if g("fontFaces"):
+        design.append("@font-face: " + ", ".join(g("fontFaces")))
+    if g("colors"):
+        design.append("Warna teratas: " + "; ".join(g("colors")[:8]))
+    design.append(f"Tata letak: flex {layout.get('flex', 0)}, grid {layout.get('grid', 0)}, fixed {layout.get('fixed', 0)}, sticky {layout.get('sticky', 0)}")
+    if g("media"):
+        design.append("Titik ubah (media): " + "; ".join(g("media")[:12]))
+    var_lines = [f"{k}: {v}" for k, v in (g("vars") or {}).items()]
+    if var_lines:
+        design.append(f"Variabel CSS di :root ({len(var_lines)}): " + "; ".join(var_lines[:12]))
+    sections.append(
+        Section(
+            "Desain", headline=f"{len(g('fonts') or [])} font, {len(var_lines)} variabel CSS", summary=design, detail=var_lines,
+            source="getComputedStyle atas maksimal 4000 elemen + CSSOM", limit="satu lebar layar; warna dihitung dari gaya akhir, bukan dari sistem desain asli",
+            finding="pengamatan",
+        )
+    )
+
+    if shot_names:
+        sections.append(
+            Section(
+                "Tangkapan layar", headline=f"{len(shot_names)} gambar di folder screens", summary=[f"screens\\{n}" for n in shot_names],
+                source="Page.captureScreenshot pada posisi scroll atas, tengah, dan bawah", limit="hanya viewport 1366x768, bukan seluruh halaman; animasi tidak tertangkap sebagai video",
+                finding="pengamatan",
+            )
+        )
+
+    blob = json.dumps({"prep": prep, "steps": steps, "final": final}, sort_keys=True).encode()
+    return Report(name, Kind.WEBSITE, len(blob), hashlib.sha256(blob).hexdigest(), sections)
