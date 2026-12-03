@@ -355,6 +355,49 @@ DEFS = r"""
     for (const e of all(BTN)) { const s = txt(e).slice(0, 40); if (s && !seenB.has(s) && out.texts.buttons.length < 20 && seeable(e)) { seenB.add(s); out.texts.buttons.push(s); } }
     return JSON.stringify(out);
   };
+  const TP = ['outlineStyle', 'outlineWidth', 'outlineColor', 'outlineOffset', 'boxShadow', 'borderTopColor', 'backgroundColor', 'color', 'textDecorationLine'];
+  const TN = ['outline', 'tebal outline', 'warna outline', 'jarak outline', 'bayangan', 'warna border', 'latar', 'warna teks', 'garis bawah'];
+  let tabPrev = null, tabLog = [];
+  const tprops = (e) => { const c = getComputedStyle(e); return TP.map((p) => c[p]); };
+  const tcmp = (p, now) => {
+    const ch = [];
+    TN.forEach((n, i) => { if (p.props[i] !== now[i]) ch.push(n + ' ' + String(now[i]).slice(0, 40) + ' -> ' + String(p.props[i]).slice(0, 40)); });
+    tabLog.push({ sel: sel(p.e), tag: p.e.tagName.toLowerCase(), fv: p.fv, ch });
+  };
+  window.__rvTabReset = () => {
+    tabPrev = null; tabLog = [];
+    window.scrollTo(0, 0);
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    return 'ok';
+  };
+  window.__rvTab = () => {
+    const cur = document.activeElement;
+    if (tabPrev && tabPrev.e !== cur) {
+      if (tabPrev.e.isConnected) tcmp(tabPrev, tprops(tabPrev.e));
+      tabPrev = null;
+    }
+    if (!tabPrev && cur && cur !== document.body && cur !== document.documentElement) {
+      tabPrev = { e: cur, props: tprops(cur), fv: cur.matches(':focus-visible') };
+    }
+    return sel(cur);
+  };
+  window.__rvTabFinal = async () => {
+    if (tabPrev && tabPrev.e.isConnected) {
+      const e = tabPrev.e;
+      e.blur();
+      await sleep(250);
+      tcmp(tabPrev, tprops(e));
+    }
+    window.scrollTo(0, 0);
+    const g = new Map();
+    let fvN = 0;
+    for (const t of tabLog) {
+      if (t.fv) fvN++;
+      if (t.ch.length) bump(g, t.tag + ' | ' + t.ch.join('; '));
+    }
+    const rows = [...g].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => k + ' | x' + v + ' dari ' + tabLog.length);
+    return JSON.stringify({ n: tabLog.length, fv: fvN, rows, seq: tabLog.slice(0, 25).map((t) => t.sel) });
+  };
   return 'ok';
 })()
 """
@@ -622,6 +665,22 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
                 hovers.append(json.loads(cdp.js(f"window.__rvHoverAfter({t['i']})")))
         except (RuntimeError, TimeoutError, ValueError):
             pass
+        try:
+            cdp.call("Emulation.setFocusEmulationEnabled", enabled=True)
+        except RuntimeError:
+            pass
+        try:
+            cdp.js("window.__rvTabReset()")
+            for _ in range(20):
+                for kind in ("keyDown", "keyUp"):
+                    cdp.call("Input.dispatchKeyEvent", type=kind, key="Tab", code="Tab", windowsVirtualKeyCode=9)
+                time.sleep(0.25)
+                cdp.js("window.__rvTab()")
+            tab = json.loads(cdp.js("window.__rvTabFinal()"))
+            if structure is not None and tab.get("n"):
+                structure["tabfocus"] = tab
+        except (RuntimeError, TimeoutError, ValueError):
+            pass
         mobile = None
         try:
             cdp.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
@@ -765,6 +824,10 @@ def _structure_section(st: dict) -> Section:
         summary += ["Tipografi per jenis elemen (font | ukuran | berat | tinggi baris | jarak huruf | warna | jumlah):"] + [f"  {r}" for r in typ[:16]]
     if comps:
         summary += ["Gaya komponen:"] + [f"  {r}" for r in comps[:10]]
+    tab = st.get("tabfocus") or {}
+    if tab:
+        summary.append(f"Fokus lewat tombol Tab: {tab.get('n', 0)} elemen dilewati, {tab.get('fv', 0)} cocok :focus-visible")
+        summary += [f"  {r}" for r in tab.get("rows") or []] or ["  tidak ada perubahan gaya fokus terlihat"]
     for key, label in (("radius", "Radius sudut"), ("shadow", "Bayangan"), ("gap", "Gap"), ("maxw", "Lebar maksimal"), ("grid", "Grid"), ("padding", "Padding")):
         if tok.get(key):
             summary.append(f"{label}: " + "; ".join(tok[key][:6]))
@@ -773,6 +836,7 @@ def _structure_section(st: dict) -> Section:
     if txt.get("buttons"):
         summary.append("Label tombol: " + " | ".join(txt["buttons"][:8]))
     detail = [f"Section | {r}" for r in secs] + [f"Tipografi | {r}" for r in typ] + [f"Komponen | {r}" for r in comps]
+    detail += [f"Fokus Tab | {r}" for r in tab.get("rows") or []] + [f"Urutan Tab | {', '.join(tab.get('seq') or [])}"] * bool(tab)
     detail += [f"Token {k} | {'; '.join(v)}" for k, v in tok.items() if v]
     detail += [f"Heading | {h}" for h in txt.get("headings", [])] + [f"Tombol | {b}" for b in txt.get("buttons", [])]
     return Section(

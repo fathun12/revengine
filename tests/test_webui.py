@@ -107,3 +107,10 @@ def test_mobile_type_all_rows():
     sec = webui._mobile_section(desk, mob)
     text = "\n".join(sec.summary)
     assert "p 18px/14px→16px/14px" in text and "hanya desktop: tombol | radius 8px | padding 8px 16px" in text and "hanya mobile: tombol | radius 8px | padding 4px 8px" in text
+
+def test_tab_focus_in_structure():
+    st = dict(STRUCT, tabfocus={"n": 12, "fv": 12, "rows": ["a | outline none -> auto | x9 dari 12"], "seq": ["a.nav", "button.cta"]})
+    sec = webui._structure_section(st)
+    text = "\n".join(sec.summary)
+    assert "Fokus lewat tombol Tab: 12" in text and "x9 dari 12" in text
+    assert any(d.startswith("Urutan Tab | a.nav") for d in sec.detail)
