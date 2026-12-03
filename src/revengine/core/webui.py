@@ -263,6 +263,65 @@ DEFS = r"""
     for (const k of HK) { if (a[k] !== h.b[k]) changed[k] = [String(h.b[k]).slice(0, 80), String(a[k]).slice(0, 80)]; }
     return JSON.stringify({ sel: h.s, changed, transition: c.transitionProperty + ' ' + c.transitionDuration + ' ' + c.transitionTimingFunction });
   };
+  window.__rvStructure = async () => {
+    window.scrollTo(0, 0); await sleep(250);
+    const out = { sections: [], type: [], comps: [], tokens: {}, texts: { headings: [], buttons: [] } };
+    const seeable = (e) => { const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return false; const c = getComputedStyle(e); return c.display !== 'none' && c.visibility !== 'hidden'; };
+    const txt = (e) => (e.innerText || e.textContent || '').replace(/\s+/g, ' ').trim();
+    const f1 = (s) => s.split(',')[0].trim().replace(/["']/g, '');
+    const bgOf = (c) => { const bi = c.backgroundImage; if (bi && bi !== 'none') return bi.startsWith('url') ? 'gambar' : bi.slice(0, 60); return c.backgroundColor; };
+    const SKIP = /^(SCRIPT|STYLE|LINK|NOSCRIPT|TEMPLATE|META)$/;
+    const kidsOf = (h) => [...h.children].filter((c) => !SKIP.test(c.tagName) && seeable(c));
+    let host = document.body;
+    for (let d = 0; d < 4; d++) { const k = kidsOf(host); if (k.length === 1 && k[0].children.length) host = k[0]; else break; }
+    for (const e of kidsOf(host).slice(0, 40)) {
+      const r = e.getBoundingClientRect(), c = getComputedStyle(e), h = e.querySelector('h1,h2,h3');
+      out.sections.push(sel(e) + ' | tinggi ' + Math.round(r.height) + 'px | y ' + Math.round(r.top + window.scrollY) + ' | display ' + c.display + (c.position !== 'static' ? ' ' + c.position : '') + ' | latar ' + bgOf(c) + ' | padding ' + c.paddingTop + ' ' + c.paddingLeft + ' | anak ' + e.children.length + (h ? ' | judul "' + txt(h).slice(0, 50) + '"' : ''));
+    }
+    for (const t of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'a', 'button', 'li', 'label', 'small']) {
+      const g = new Map();
+      let n = 0;
+      for (const e of document.querySelectorAll(t)) {
+        if (n++ > 300) break;
+        if (!txt(e) || !seeable(e)) continue;
+        const c = getComputedStyle(e);
+        bump(g, [f1(c.fontFamily), c.fontSize, c.fontWeight, c.lineHeight, c.letterSpacing, c.color, c.textTransform === 'none' ? '' : c.textTransform].join(' | '));
+      }
+      for (const [k, v] of [...g].sort((a, b) => b[1] - a[1]).slice(0, 2)) {
+        const p = k.split(' | ');
+        out.type.push(t + ' | ' + p[0] + ' | ' + p[1] + ' | berat ' + p[2] + ' | tinggi baris ' + p[3] + ' | jarak huruf ' + p[4] + ' | warna ' + p[5] + (p[6] ? ' | ' + p[6] : '') + ' | x' + v);
+      }
+    }
+    const all = (s) => [...document.querySelectorAll(s)];
+    const grp = (list, keyFn, lab, n) => {
+      const m = new Map(), ex = new Map();
+      for (const e of list.slice(0, 300)) { if (!seeable(e)) continue; const k = keyFn(getComputedStyle(e)); bump(m, k); if (!ex.has(k)) ex.set(k, txt(e).slice(0, 30)); }
+      for (const [k, v] of [...m].sort((a, b) => b[1] - a[1]).slice(0, n)) out.comps.push(lab + ' | ' + k + ' | x' + v + (ex.get(k) ? ' | contoh: ' + ex.get(k) : ''));
+    };
+    const box = (c) => 'latar ' + bgOf(c) + ' | warna ' + c.color + ' | radius ' + c.borderTopLeftRadius + ' | padding ' + c.paddingTop + ' ' + c.paddingLeft + ' | border ' + c.borderTopWidth + ' ' + c.borderTopStyle + ' ' + c.borderTopColor + ' | bayangan ' + c.boxShadow.slice(0, 70) + ' | font ' + c.fontSize + '/' + c.fontWeight;
+    const BTN = 'button, [role="button"], input[type="submit"], a[class*="btn"], a[class*="button"], a[class*="cta"]';
+    grp(all(BTN), box, 'tombol', 4);
+    grp(all('[class*="card"], article'), (c) => 'latar ' + bgOf(c) + ' | radius ' + c.borderTopLeftRadius + ' | padding ' + c.paddingTop + ' ' + c.paddingLeft + ' | border ' + c.borderTopWidth + ' ' + c.borderTopColor + ' | bayangan ' + c.boxShadow.slice(0, 70), 'kartu', 3);
+    grp(all('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]), textarea, select'), box, 'input', 2);
+    grp(all('nav, header'), (c) => 'latar ' + bgOf(c) + ' | posisi ' + c.position + ' | backdrop ' + (c.backdropFilter || 'none'), 'bar atas', 2);
+    const rad = new Map(), sh = new Map(), gp = new Map(), mw = new Map(), gr = new Map(), pd = new Map();
+    for (const e of [...document.querySelectorAll('body *')].slice(0, 3000)) {
+      const c = getComputedStyle(e);
+      if (c.borderTopLeftRadius !== '0px') bump(rad, c.borderTopLeftRadius);
+      if (c.boxShadow !== 'none') bump(sh, c.boxShadow.slice(0, 80));
+      const fg = c.display.indexOf('flex') >= 0 || c.display.indexOf('grid') >= 0;
+      if (fg && c.columnGap !== 'normal' && c.columnGap !== '0px') bump(gp, c.columnGap);
+      if (c.maxWidth !== 'none' && parseFloat(c.maxWidth) >= 480) bump(mw, c.maxWidth);
+      if (c.display.indexOf('grid') >= 0 && c.gridTemplateColumns !== 'none') bump(gr, c.gridTemplateColumns.split(' ').length + ' kolom, gap ' + c.rowGap + '/' + c.columnGap);
+      if (c.paddingTop !== '0px') bump(pd, c.paddingTop);
+    }
+    out.tokens = { radius: top(rad, 8), shadow: top(sh, 5), gap: top(gp, 8), maxw: top(mw, 5), grid: top(gr, 6), padding: top(pd, 8) };
+    const seenH = new Set();
+    for (const e of all('h1, h2, h3')) { const s = txt(e).slice(0, 80); if (s && !seenH.has(s) && out.texts.headings.length < 20 && seeable(e)) { seenH.add(s); out.texts.headings.push(s); } }
+    const seenB = new Set();
+    for (const e of all(BTN)) { const s = txt(e).slice(0, 40); if (s && !seenB.has(s) && out.texts.buttons.length < 20 && seeable(e)) { seenB.add(s); out.texts.buttons.push(s); } }
+    return JSON.stringify(out);
+  };
   return 'ok';
 })()
 """
@@ -501,6 +560,10 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         if prep.get("blockedSheets"):
             prep = _merge_css(prep, texts)
         prep["hoverRules"] = _hover_rules(texts)
+        try:
+            structure = json.loads(cdp.js("window.__rvStructure()"))
+        except (RuntimeError, TimeoutError, ValueError):
+            structure = None
         landed = str(cdp.js("location.href") or url)
         vh, height = max(int(prep.get("vh") or 768), 1), int(prep.get("scrollHeight") or 0)
         max_y = max(height - vh, 0)
@@ -531,7 +594,7 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             cdp.close()
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
         shutil.rmtree(profile, ignore_errors=True)
-    report = build_report(url, prep, steps, final, sorted(shots), hovers)
+    report = build_report(url, prep, steps, final, sorted(shots), hovers, structure=structure)
     if landed.rstrip("/") != url.rstrip("/"):
         report.source_url = f"{url} (dialihkan ke {landed})"
     report.workdir = WORKSPACE / report.report_id
@@ -639,7 +702,36 @@ def _short(text: str, n: int = 40) -> str:
     return text if len(text) <= n else text[: n - 3] + "..."
 
 
-def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_names=(), hovers=()) -> Report:
+def _structure_section(st: dict) -> Section:
+    secs, typ, comps = st.get("sections") or [], st.get("type") or [], st.get("comps") or []
+    tok, txt = st.get("tokens") or {}, st.get("texts") or {}
+    summary: list[str] = []
+    if secs:
+        summary += ["Susunan halaman (atas ke bawah):"] + [f"  {r}" for r in secs[:12]]
+    if typ:
+        summary += ["Tipografi per jenis elemen (font | ukuran | berat | tinggi baris | jarak huruf | warna | jumlah):"] + [f"  {r}" for r in typ[:16]]
+    if comps:
+        summary += ["Gaya komponen:"] + [f"  {r}" for r in comps[:10]]
+    for key, label in (("radius", "Radius sudut"), ("shadow", "Bayangan"), ("gap", "Gap"), ("maxw", "Lebar maksimal"), ("grid", "Grid"), ("padding", "Padding")):
+        if tok.get(key):
+            summary.append(f"{label}: " + "; ".join(tok[key][:6]))
+    if txt.get("headings"):
+        summary.append("Heading: " + " | ".join(txt["headings"][:8]))
+    if txt.get("buttons"):
+        summary.append("Label tombol: " + " | ".join(txt["buttons"][:8]))
+    detail = [f"Section | {r}" for r in secs] + [f"Tipografi | {r}" for r in typ] + [f"Komponen | {r}" for r in comps]
+    detail += [f"Token {k} | {'; '.join(v)}" for k, v in tok.items() if v]
+    detail += [f"Heading | {h}" for h in txt.get("headings", [])] + [f"Tombol | {b}" for b in txt.get("buttons", [])]
+    return Section(
+        "Struktur UI", headline=f"{len(secs)} section, {len(typ)} gaya teks, {len(comps)} gaya komponen",
+        summary=summary or ["Tidak ada struktur yang terbaca"], detail=detail,
+        source="getComputedStyle dan getBoundingClientRect pada anak langsung halaman, elemen teks (h1-h6, p, a, button, li), komponen, dan maksimal 3000 elemen untuk token",
+        limit="satu lebar layar 1366x768; teks yang disembunyikan sampai digulir tetap dihitung; kelas penanda komponen ditebak dari nama (btn, button, cta, card); gaya hover dan state lain tidak ikut",
+        finding="pengamatan",
+    )
+
+
+def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_names=(), hovers=(), structure=None) -> Report:
     parts = urllib.parse.urlsplit(url)
     name = re.sub(r"[^A-Za-z0-9._-]", "_", (parts.hostname or "site") + parts.path.rstrip("/"))[:75] + "-ui"
     g = prep.get
@@ -789,6 +881,9 @@ def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_name
             finding="pengamatan",
         )
     )
+
+    if structure:
+        sections.append(_structure_section(structure))
 
     if shot_names:
         sections.append(

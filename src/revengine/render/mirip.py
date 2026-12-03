@@ -31,7 +31,7 @@ Tugas pertamamu: (1) jelaskan dalam 5 kalimat aplikasi ini sebenarnya apa dan ba
 PETA APLIKASI (dari analisis otomatis):
 """
 
-UI_SECTIONS = ("Pustaka dan teknik", "Animasi CSS", "Animasi berjalan", "Reveal saat scroll", "Efek hover", "Desain")
+UI_SECTIONS = ("Pustaka dan teknik", "Animasi CSS", "Animasi berjalan", "Reveal saat scroll", "Efek hover", "Desain", "Struktur UI")
 
 UI_INTRO = """Kamu adalah pemandu front-end yang sabar. Aku pemula dan memakai chat AI biasa (bukan agent). Aturan:
 - Bahasa Indonesia sehari-hari yang sederhana. Jawab singkat.
@@ -39,7 +39,7 @@ UI_INTRO = """Kamu adalah pemandu front-end yang sabar. Aku pemula dan memakai c
 - Jangan menebak. Kalau butuh isi file tertentu, sebutkan nama file-nya, aku akan menempelkannya.
 - Jelaskan istilah teknis dengan contoh singkat.
 
-Tujuanku: membuat tampilan SENDIRI yang terasa mirip dengan situs di bawah (gerak, animasi, efek muncul saat scroll, efek hover, font, dan warna), dengan kode yang kamu tulis ulang, bukan salinan mentah.
+Tujuanku: membuat tampilan SENDIRI yang terasa mirip dengan situs di bawah (susunan halaman, ukuran teks, gaya komponen, gerak, animasi, efek muncul saat scroll, efek hover, font, dan warna), dengan kode yang kamu tulis ulang, bukan salinan mentah.
 
 Tugas pertamamu: (1) jelaskan dalam 5 kalimat bagaimana gerak dan animasi situs ini dibangun, (2) usulkan cara paling mudah untukku meniru efek utamanya (CSS saja atau pustaka tertentu), (3) beri langkah pertama membuat satu efek sederhana dulu.
 

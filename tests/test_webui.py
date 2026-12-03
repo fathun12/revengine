@@ -50,6 +50,30 @@ def test_hover_rules():
     assert len(rules) == 2 and rules[0].startswith(".btn:hover") and "width:100%" in rules[1]
 
 
+STRUCT = {
+    "sections": ["header#top | tinggi 48px | y 0 | display flex fixed | latar rgb(255, 255, 255) | padding 0px 22px | anak 3"],
+    "type": ["h1 | SF Pro Display | 56px | berat 600 | tinggi baris 60px | jarak huruf -0.28px | warna rgb(29, 29, 31) | x1"],
+    "comps": ["tombol | latar rgb(0, 113, 227) | radius 980px | padding 8px 16px | x3 | contoh: Beli"],
+    "tokens": {"radius": ["980px x3"], "shadow": [], "gap": ["16px x5"], "maxw": ["980px x2"], "grid": ["3 kolom, gap 20px/20px x1"], "padding": []},
+    "texts": {"headings": ["iPhone 17 Pro"], "buttons": ["Beli", "Pelajari lebih lanjut"]},
+}
+
+
+def test_structure_section():
+    report = webui.build_report("https://example.com/a", PREP, STEPS, FINAL, [], [], STRUCT)
+    sec = next(s for s in report.sections if s.name == "Struktur UI")
+    text = "\n".join(sec.summary)
+    assert sec.finding == "pengamatan" and sec.headline.startswith("1 section")
+    assert "header#top" in text and "SF Pro Display" in text and "980px" in text and "iPhone 17 Pro" in text and "Pelajari lebih lanjut" in text
+
+
+def test_structure_in_ui_prompt():
+    from revengine.render import mirip
+
+    report = webui.build_report("https://example.com/a", PREP, STEPS, FINAL, [], [], STRUCT)
+    assert "## Struktur UI" in mirip.render(report)
+
+
 def test_hover_rules_strip_url_and_keep_long_body():
     css = ".a:hover{background:url(data:image/png;base64," + "A" * 500 + ") no-repeat;opacity:.5}"
     rules = webui._hover_rules([css])
