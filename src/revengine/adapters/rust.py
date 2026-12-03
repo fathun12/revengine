@@ -10,12 +10,13 @@ from pathlib import Path
 
 import pefile
 
+from revengine.adapters.macho import BE_MAGIC, FAT_MAGIC, MACHO_MAGIC
 from revengine.core.report import Report, Section
 
 NAME = "rust"
 
 SECTION = b".dep-v0"
-LIMIT = "hanya ada bila dibangun dengan cargo-auditable; daftar dari saat build, tidak membuktikan kode crate benar-benar terpakai; Mach-O belum dibaca"
+LIMIT = "hanya ada bila dibangun dengan cargo-auditable; daftar dari saat build, tidak membuktikan kode crate benar-benar terpakai; di Mach-O nama bagian .dep-v0 dicari di semua segmen (format dari ingatan, belum diuji pada berkas nyata)"
 
 
 def available() -> bool:
@@ -45,6 +46,46 @@ def _elf(d) -> bytes | None:
     return None
 
 
+def _macho_slice(d, base: int) -> bytes | None:
+    magic = bytes(d[base : base + 4])
+    if magic not in MACHO_MAGIC:
+        return None
+    o = ">" if magic in BE_MAGIC else "<"
+    is64 = magic in (b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe")
+    ncmds = struct.unpack_from(o + "I", d, base + 16)[0]
+    pos = base + (32 if is64 else 28)
+    seg_fmt = o + ("16sQQQQiiII" if is64 else "16sIIIIiiII")
+    sec_fmt = o + (("16s16sQQ" + "I" * 8) if is64 else ("16s16sII" + "I" * 7))
+    for _ in range(min(ncmds, 2000)):
+        cmd, cmdsize = struct.unpack_from(o + "II", d, pos)
+        if cmdsize < 8:
+            return None
+        if cmd in (0x1, 0x19):
+            nsects = struct.unpack_from(seg_fmt, d, pos + 8)[7]
+            at = pos + 8 + struct.calcsize(seg_fmt)
+            for _i in range(min(nsects, 200)):
+                s = struct.unpack_from(sec_fmt, d, at)
+                if s[0].rstrip(b"\0") == SECTION:
+                    return bytes(d[base + s[4] : base + s[4] + s[3]])
+                at += struct.calcsize(sec_fmt)
+        pos += cmdsize
+    return None
+
+
+def _macho(d) -> bytes | None:
+    head = bytes(d[:4])
+    bases = [0]
+    if head in FAT_MAGIC:
+        count = struct.unpack_from(">I", d, 4)[0]
+        fmt, step = (">IIQQII", 32) if head == b"\xca\xfe\xba\xbf" else (">IIIII", 20)
+        bases = [struct.unpack_from(fmt, d, 8 + i * step)[2] for i in range(min(count, 8))]
+    for base in bases:
+        blob = _macho_slice(d, base)
+        if blob:
+            return blob
+    return None
+
+
 def _find(path: Path) -> bytes | None:
     with path.open("rb") as f:
         head = f.read(4)
@@ -59,6 +100,9 @@ def _find(path: Path) -> bytes | None:
                     return s.get_data()
         finally:
             pe.close()
+    if head in MACHO_MAGIC or head in FAT_MAGIC:
+        with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as d:
+            return _macho(d)
     return None
 
 
@@ -68,7 +112,7 @@ def run(path: Path, report: Report) -> None:
         if not blob:
             return
         info = json.loads(zlib.decompressobj().decompress(blob, 64 * 1024 * 1024))
-    except (OSError, ValueError, zlib.error, struct.error, pefile.PEFormatError) as exc:
+    except (OSError, ValueError, IndexError, zlib.error, struct.error, pefile.PEFormatError) as exc:
         report.sections.append(Section("Rust dependensi", summary=[f"Gagal membaca: {exc}"], source="bagian .dep-v0", limit=LIMIT, finding="tidak diketahui"))
         return
     packages = info.get("packages", [])

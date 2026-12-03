@@ -4,20 +4,20 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from revengine.adapters import apksig, archive, deno, dotnet, dwarf, electron, elf, firmware, flutter, gamemaker, ghidra, go, godotpck, hardening, il2cpp, ilspy, jadx, kernelmod, lnk, macho, model, netcap, pe, pecert, pyc, pyinstaller, runtime, rust, source, sqlite, strings, tauri, wasm
+from revengine.adapters import apksig, archive, deno, dotnet, dwarf, electron, electronfuse, elf, firmware, flutter, gamemaker, ghidra, go, godotpck, hardening, il2cpp, ilspy, jadx, kernelmod, lnk, macho, model, netcap, pe, pecert, pyc, pyinstaller, runtime, rust, source, sqlite, strings, tauri, wasm
 from revengine.core.detect import Kind
 
 PLAN: dict[Kind, list[ModuleType]] = {
-    Kind.PE_EXE: [pe, pecert, hardening, pyinstaller, go, rust, dotnet, tauri, electron, gamemaker, godotpck, deno, flutter, strings],
+    Kind.PE_EXE: [pe, pecert, hardening, pyinstaller, go, rust, dotnet, tauri, electron, electronfuse, gamemaker, godotpck, deno, flutter, strings],
     Kind.ASAR: [electron],
     Kind.PE_DLL: [pe, pecert, hardening, go, dotnet, strings],
     Kind.APK: [apksig, jadx, flutter],
-    Kind.ELF: [elf, hardening, dwarf, kernelmod, pyinstaller, go, rust, godotpck, deno, flutter, strings],
+    Kind.ELF: [elf, hardening, dwarf, kernelmod, pyinstaller, go, rust, electronfuse, godotpck, deno, flutter, strings],
     Kind.DEX: [strings],
     Kind.PYC: [pyc, strings],
     Kind.RUNTIME_LOG: [runtime],
     Kind.SOURCE_DIR: [source],
-    Kind.MACHO: [macho, hardening, go, strings],
+    Kind.MACHO: [macho, hardening, go, rust, electronfuse, strings],
     Kind.SQLITE: [sqlite],
     Kind.WASM: [wasm, strings],
     Kind.GGUF: [model],
