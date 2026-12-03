@@ -34,7 +34,7 @@ def run(path: Path, report: Report) -> None:
         pe = dnfile.dnPE(str(path))
     except Exception as exc:
         report.sections.append(
-            Section("DotNet", headline="Struktur .NET gagal dibaca", summary=[f"dnfile gagal membaca file: {exc}"])
+            Section("DotNet", headline="Struktur .NET gagal dibaca", summary=[f"dnfile gagal membaca file: {exc}"], finding="tidak diketahui")
         )
         return
     try:

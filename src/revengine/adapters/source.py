@@ -189,6 +189,7 @@ def run(path: Path, report: Report) -> None:
     report.sections.append(Section(
         "Proyek", summary=summary, headline=f"{data['total']} berkas; bahasa utama: {head}",
         source=src, limit="Baris dihitung kasar; berkas di atas 1 MB dilewati; framework ditebak dari daftar dependensi.",
+        finding="turunan",
     ))
 
     layers = data["layers"]
@@ -210,6 +211,7 @@ def run(path: Path, report: Report) -> None:
             headline=f"{len(layers)} lapisan, {len(links)} arah impor antar lapisan",
             source=src + "; baris import/from/require relatif di berkas TS/JS yang bukan tes",
             limit="Hanya impor relatif TS/JS (alias path, impor dinamis, dan bahasa lain tidak dihitung); berkas tes dan di atas 1 MB dilewati; lapisan = folder tingkat 1, atau tingkat 2 di bawah src/lib/app/packages.",
+            finding="turunan",
         ))
 
     if deps:
@@ -220,6 +222,7 @@ def run(path: Path, report: Report) -> None:
         report.sections.append(Section(
             "Dependensi", summary=sm, detail=dt, headline=f"{len(all_deps)} dependensi dari {len(deps)} berkas",
             source="Berkas manifest: " + ", ".join(deps), limit="Hanya nama paket, versi tidak dibaca.",
+            finding="pengamatan",
         ))
 
     entries = list(data["entries"])
@@ -241,6 +244,7 @@ def run(path: Path, report: Report) -> None:
         report.sections.append(Section(
             "Titik masuk", summary=entries[:30], headline=f"{len(entries)} kandidat titik masuk",
             source=src, limit="Berdasarkan nama berkas umum dan package.json; titik masuk sebenarnya perlu dipastikan di kode.",
+            finding="dugaan",
         ))
 
     if data["routes"]:
@@ -248,6 +252,7 @@ def run(path: Path, report: Report) -> None:
         report.sections.append(Section(
             "Rute dan endpoint", summary=lines[:40], detail=lines, headline=f"{len(lines)} rute/endpoint/perintah ditemukan",
             source=src, limit="Dicari dengan regex, bukan parser: rute dinamis atau hasil pembangkitan kode bisa terlewat; berkas tes dilewati.",
+            finding="turunan",
         ))
 
     if data["binaries"]:
@@ -255,6 +260,7 @@ def run(path: Path, report: Report) -> None:
         report.sections.append(Section(
             "Binary di proyek", summary=lines[:30], detail=lines, headline=f"{len(lines)} berkas biner (bisa dianalisis terpisah)",
             source=src, limit="Hanya didaftar. Analisis berkas itu satu per satu lewat menu revengine.",
+            finding="pengamatan",
         ))
 
 
@@ -295,4 +301,5 @@ def feature_section(root: Path, term: str) -> Section:
         headline=f"{len(ranked)} berkas terkait '{term}'" if ranked else f"tidak ada hasil untuk '{term}'",
         source=f"Pencarian teks '{term}' di {scanned} berkas kode (skor: nama berkas, baris cocok, definisi fungsi/class)",
         limit="Pencarian kata kunci, bukan penelusuran alur panggilan. Fitur dengan nama lain bisa terlewat.",
+        finding="turunan",
     )

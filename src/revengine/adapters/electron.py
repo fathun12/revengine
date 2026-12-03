@@ -96,7 +96,7 @@ def run(path: Path, report: Report) -> None:
     if not asar.is_file():
         if report.kind is not Kind.ASAR and (path.parent / "resources" / "app").is_dir():
             note = "Electron tanpa asar: kode aplikasi ada di folder resources\\app dan bisa dibaca langsung"
-            report.sections.append(Section("Electron", headline=note, summary=[note]))
+            report.sections.append(Section("Electron", headline=note, summary=[note], finding="pengamatan"))
         return
 
     out = (report.workdir or asar.parent) / "electron" / "app"

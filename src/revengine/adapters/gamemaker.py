@@ -85,7 +85,7 @@ def _game_section(data_win: Path) -> Section:
         chunks = _chunks(f, size)
         if not chunks:
             note = "data.win bukan format GameMaker (FORM) yang dikenal"
-            return Section("GameMaker", headline=note, summary=[note])
+            return Section("GameMaker", headline=note, summary=[note], finding="pengamatan")
         strg = next((c for c in chunks if c[0] == "STRG"), None)
         strings = _strings(f, strg[1], strg[2]) if strg else []
     names = [c[0] for c in chunks]
@@ -116,6 +116,7 @@ def _game_section(data_win: Path) -> Section:
         detail=detail,
         source="header FORM dan bagian STRG di data.win (dibaca langsung dari byte file)",
         limit="nama aset hanya nama, bukan isi atau nilai; pada game YYC logika dan variabel tidak ada di data.win",
+        finding="pengamatan",
     )
 
 
@@ -159,6 +160,7 @@ def _json_section(folder: Path) -> Section | None:
         detail=detail[:MAX_DETAIL],
         source="berkas .json di folder game, dibaca dengan toleransi koma di ujung",
         limit="ini nilai dasar aturan game, bukan nilai yang sedang berjalan (uang, HP milik pemain)",
+        finding="pengamatan",
     )
 
 

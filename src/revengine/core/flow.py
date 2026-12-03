@@ -175,6 +175,7 @@ def flow_section(root: Path, term: str) -> Section:
             "(nama yang didefinisikan 4 kali atau lebih diabaikan). Callback, event, refleksi, dan panggilan "
             "dinamis tidak terlihat. Titik awal hanya fungsi yang namanya memuat kata kunci."
         ),
+        finding="dugaan",
     )
 
 

@@ -193,6 +193,7 @@ def _session(log: Log) -> Section:
         summary=summary,
         source="header dan baris OK/ERROR/CATATAN di runtime.log",
         limit="log terpotong di 5000 baris per sesi; baris yang tidak dikenali hanya dihitung",
+        finding="pengamatan",
     )
 
 
@@ -279,6 +280,7 @@ def _money_section(log: Log) -> Section | None:
         detail=detail,
         source="baris UANG dan MATA UANG di runtime.log (hook AddMoney dan ModifyCurrency)",
         limit="Sales, Tuition, Recycle, dan skor digabung per 5 detik, jadi nilai per transaksi tidak terlihat; perubahan lewat jalur lain tidak tercatat",
+        finding="turunan",
     )
 
 
@@ -316,7 +318,7 @@ def _marks_section(log: Log) -> Section:
     marks = [i for i in items if isinstance(i, Mark)]
     if not marks:
         hint = "Belum ada tanda. Di game, tahan Ctrl+Shift lalu tekan M sebelum dan sesudah aksi yang mau dipelajari"
-        return Section("Tanda", headline="Belum ada tanda (Ctrl+Shift+M)", summary=[hint])
+        return Section("Tanda", headline="Belum ada tanda (Ctrl+Shift+M)", summary=[hint], finding="pengamatan")
     index = [n for n, i in enumerate(items) if isinstance(i, Mark)]
     lines = [_interval(items[a], items[b], items[a + 1 : b]) for a, b in zip(index, index[1:])]
     detail = [f"TANDA {m.number} jam {_clock(m.sec)}: total uang {_amount(m.total)}" for m in marks] + [""] + lines
@@ -328,6 +330,7 @@ def _marks_section(log: Log) -> Section:
         headline=f"{len(marks)} tanda, {len(lines)} selang untuk dibandingkan",
         source="baris TANDA di runtime.log dan semua kejadian di antara dua tanda",
         limit="selang hanya sebaik waktu penekanan tombol; kejadian di luar target plugin tidak terlihat",
+        finding="turunan",
         summary=summary,
         detail=detail,
     )
@@ -360,6 +363,7 @@ def _watch_section(log: Log) -> Section | None:
         detail=[w.raw for w in watch],
         source="baris PANTAU di runtime.log (target dari revengine.targets.txt)",
         limit="hanya target yang diaktifkan; selisih adalah jumlah angka yang tercatat, bukan nilai absolut di game",
+        finding="turunan",
     )
 
 
@@ -369,7 +373,7 @@ def _hp_section(log: Log) -> Section | None:
         if not any("HP" in h for h in log.hooks):
             return None
         note = "Pengait HP terpasang tapi tidak ada perubahan HP selama sesi"
-        return Section("HP", headline=note, summary=[note])
+        return Section("HP", headline=note, summary=[note], finding="pengamatan")
     summary = []
     for target in sorted({h.target for h in hp}):
         rows = [h for h in hp if h.target == target]
@@ -390,4 +394,5 @@ def _hp_section(log: Log) -> Section | None:
         detail=[h.raw for h in hp],
         source="baris HP di runtime.log",
         limit="id adalah nomor sementara selama game berjalan; pengisian awal dilewati dan ada batas 150 baris per jenis",
+        finding="turunan",
     )

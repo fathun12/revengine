@@ -90,7 +90,7 @@ def run(path: Path, report: Report) -> None:
 
     if not assets:
         note = "Penanda Tauri ditemukan, tapi aset web tidak terbaca (format penyimpanan mungkin berbeda)"
-        report.sections.append(Section("Tauri", headline=note, summary=[note]))
+        report.sections.append(Section("Tauri", headline=note, summary=[note], finding="tidak diketahui"))
         return
 
     out = (report.workdir or path.parent) / "tauri" / "web"

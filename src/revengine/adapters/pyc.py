@@ -56,7 +56,7 @@ def _content(body: bytes) -> Section:
     else:
         note = "Isi file bukan objek kode Python"
     if not isinstance(code, types.CodeType):
-        return Section("Isi kode", headline=note, summary=[note])
+        return Section("Isi kode", headline=note, summary=[note], finding="pengamatan")
 
     imports: dict[str, None] = {}
     functions: dict[str, None] = {}

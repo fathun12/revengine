@@ -142,6 +142,7 @@ def _base(out: Path) -> list[Section]:
             summary=overview,
             source="Ghidra headless, ringkasan di ghidra\\summary.txt",
             limit="nama FUN_* dibuat otomatis; analisis otomatis Ghidra bisa melewatkan fungsi",
+            finding="turunan",
         ),
         Section(
             "Fungsi menarik",
@@ -149,6 +150,7 @@ def _base(out: Path) -> list[Section]:
             detail=pseudocode,
             source="functions.tsv dan pseudocode.c hasil Ghidra; alamat dan nama fungsi ada di tiap baris",
             limit="hanya 40 fungsi teratas didekompilasi; pseudocode adalah tebakan dekompiler, bukan kode asli",
+            finding="dugaan",
         ),
         Section(
             "Daftar fungsi",
@@ -156,6 +158,7 @@ def _base(out: Path) -> list[Section]:
             detail=rows[:MAX_DETAIL],
             source="ghidra\\functions.tsv (alamat, nama, ukuran, jumlah pemanggil, API)",
             limit="daftar dipotong di 20000 baris; jumlah pemanggil dihitung otomatis oleh Ghidra",
+            finding="turunan",
         ),
     ]
 
@@ -215,6 +218,7 @@ def _callmap(out: Path, exports: list[str] | None = None) -> list[Section]:
             detail=detail,
             source="callmap.tsv dari Ghidra (fungsi yang dipanggil tiap fungsi, kedalaman 3 dari entry point)",
             limit="panggilan lewat pointer atau tabel fungsi tidak terlihat; maksimal 15 pemanggilan per fungsi",
+            finding="turunan",
         ),
         Section(
             "Petunjuk fungsi",
@@ -222,6 +226,7 @@ def _callmap(out: Path, exports: list[str] | None = None) -> list[Section]:
             summary=hints or ["Tidak ada fungsi yang memakai string terbaca"],
             source="callmap.tsv: string yang dirujuk instruksi di dalam tiap fungsi",
             limit="string hanya petunjuk tujuan fungsi, bukan bukti; maksimal 5 string per fungsi",
+            finding="dugaan",
         ),
     ]
 
@@ -290,6 +295,7 @@ def _names(out: Path) -> list[Section]:
             detail=detail,
             source="callmap.tsv: string di dalam tiap fungsi (pola 'Nama() =>' dan path berkas .cpp/.c/.h)",
             limit="nama diambil dari pesan log: fungsi itu bisa saja pemanggil, bukan fungsi bernama itu. Path yang terpotong (60 karakter) tidak terbaca",
+            finding="dugaan",
         )
     ]
 
@@ -318,5 +324,6 @@ def _handlers(out: Path, commands: list[str]) -> list[Section]:
             summary=summary,
             source="callmap.tsv: fungsi yang memakai nama perintah invoke sebagai string",
             limit="fungsi yang memakai nama perintah belum tentu isi fitur itu sendiri; bisa fungsi pendaftar. Cek dengan kode C-nya",
+            finding="dugaan",
         )
     ]

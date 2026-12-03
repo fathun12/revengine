@@ -23,7 +23,7 @@ def analyze(path: str | Path, deep: bool = False) -> Report:
             continue
         if not adapter.available():
             note = f"Tool {adapter.NAME} tidak ditemukan, bagian ini dilewati"
-            report.sections.append(Section(f"Tool hilang {adapter.NAME}", headline=note, summary=[note]))
+            report.sections.append(Section(f"Tool hilang {adapter.NAME}", headline=note, summary=[note], finding="tidak diketahui"))
             continue
         try:
             adapter.run(path, report)
@@ -33,6 +33,7 @@ def analyze(path: str | Path, deep: bool = False) -> Report:
                     f"Error {adapter.NAME}",
                     headline=f"Analyzer {adapter.NAME} gagal: {exc}",
                     summary=[f"Gagal: {exc}"],
+                    finding="tidak diketahui",
                 )
             )
     return report
