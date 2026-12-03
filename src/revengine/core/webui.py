@@ -361,7 +361,10 @@ DEFS = r"""
   const tprops = (e) => { const c = getComputedStyle(e); return TP.map((p) => c[p]); };
   const tcmp = (p, now) => {
     const ch = [];
-    TN.forEach((n, i) => { if (p.props[i] !== now[i]) ch.push(n + ' ' + String(now[i]).slice(0, 40) + ' -> ' + String(p.props[i]).slice(0, 40)); });
+    TN.forEach((n, i) => {
+      if (i >= 1 && i <= 3 && (p.props[0] === 'none' || now[0] === 'none')) return;
+      if (p.props[i] !== now[i]) ch.push(n + ' ' + String(now[i]).slice(0, 40) + ' -> ' + String(p.props[i]).slice(0, 40));
+    });
     tabLog.push({ sel: sel(p.e), tag: p.e.tagName.toLowerCase(), fv: p.fv, ch });
   };
   window.__rvTabReset = () => {
