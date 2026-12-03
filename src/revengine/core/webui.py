@@ -272,9 +272,19 @@ DEFS = r"""
     const bgOf = (c) => { const bi = c.backgroundImage; if (bi && bi !== 'none') return bi.startsWith('url') ? 'gambar' : bi.slice(0, 60); return c.backgroundColor; };
     const SKIP = /^(SCRIPT|STYLE|LINK|NOSCRIPT|TEMPLATE|META)$/;
     const kidsOf = (h) => [...h.children].filter((c) => !SKIP.test(c.tagName) && seeable(c));
+    const docH = Math.max(document.documentElement.scrollHeight, window.innerHeight);
+    const yOf = (e) => e.getBoundingClientRect().top + window.scrollY;
     let host = document.body;
-    for (let d = 0; d < 4; d++) { const k = kidsOf(host); if (k.length === 1 && k[0].children.length) host = k[0]; else break; }
-    for (const e of kidsOf(host).slice(0, 40)) {
+    const side = [];
+    for (let d = 0; d < 12; d++) {
+      const k = kidsOf(host);
+      const big = k.filter((c) => c.getBoundingClientRect().height >= docH * 0.6 && kidsOf(c).length);
+      if (big.length !== 1) break;
+      for (const c of k) if (c !== big[0]) side.push(c);
+      host = big[0];
+    }
+    const secList = [...kidsOf(host), ...side].sort((a, b) => yOf(a) - yOf(b));
+    for (const e of secList.slice(0, 40)) {
       const r = e.getBoundingClientRect(), c = getComputedStyle(e), h = e.querySelector('h1,h2,h3');
       out.sections.push(sel(e) + ' | tinggi ' + Math.round(r.height) + 'px | y ' + Math.round(r.top + window.scrollY) + ' | display ' + c.display + (c.position !== 'static' ? ' ' + c.position : '') + ' | latar ' + bgOf(c) + ' | padding ' + c.paddingTop + ' ' + c.paddingLeft + ' | anak ' + e.children.length + (h ? ' | judul "' + txt(h).slice(0, 50) + '"' : ''));
     }
@@ -725,7 +735,7 @@ def _structure_section(st: dict) -> Section:
     return Section(
         "Struktur UI", headline=f"{len(secs)} section, {len(typ)} gaya teks, {len(comps)} gaya komponen",
         summary=summary or ["Tidak ada struktur yang terbaca"], detail=detail,
-        source="getComputedStyle dan getBoundingClientRect pada anak langsung halaman, elemen teks (h1-h6, p, a, button, li), komponen, dan maksimal 3000 elemen untuk token",
+        source="getComputedStyle dan getBoundingClientRect pada section halaman (pembungkus yang menutupi minimal 60% tinggi halaman ditelusuri ke dalam, header/footer di sampingnya ikut), elemen teks (h1-h6, p, a, button, li), komponen, dan maksimal 3000 elemen untuk token",
         limit="satu lebar layar 1366x768; teks yang disembunyikan sampai digulir tetap dihitung; kelas penanda komponen ditebak dari nama (btn, button, cta, card); gaya hover dan state lain tidak ikut",
         finding="pengamatan",
     )
