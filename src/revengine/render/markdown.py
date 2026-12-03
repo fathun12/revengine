@@ -14,6 +14,8 @@ def render(report: Report) -> str:
     ]
     for section in report.sections:
         out += ["", f"## {section.name}", *[f"- {line}" for line in section.summary]]
+        if section.finding:
+            out.append(f"- Jenis temuan: {section.finding}")
         if section.source:
             out.append(f"- Bukti: {section.source}")
         if section.limit:

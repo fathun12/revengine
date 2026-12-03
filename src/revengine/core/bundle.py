@@ -8,6 +8,7 @@ from pathlib import Path
 
 from revengine.core import compare
 from revengine.core.config import WORKSPACE
+from revengine.core.report import FINDINGS
 
 FORMAT = 1
 SUBJECT_KEYS = ("report_id", "file", "label", "kind", "size", "sha256")
@@ -29,6 +30,7 @@ def build(data: dict, detail: bool = False) -> dict:
             "id": s.get("id") or f"{data['report_id']}/{s['name']}",
             "section": s["name"],
             "headline": s.get("headline", ""),
+            "finding": s.get("finding", ""),
             "summary": s["summary"],
             "source": s.get("source", ""),
             "detail_lines": len(lines),
@@ -63,6 +65,8 @@ def verify(bundle: object) -> list[str]:
         if len(ids) != len(set(ids)):
             problems.append("Ada ID rekaman ganda")
         for r in records:
+            if r.get("finding", "") not in ("", *FINDINGS):
+                problems.append(f"Jenis temuan {r['id']} tidak dikenal: {r['finding']!r}")
             if "detail" in r and _sha("\n".join(r["detail"])) != r.get("detail_sha256"):
                 problems.append(f"Detail {r['id']} tidak cocok dengan hash-nya")
         for u in bundle.get("unknowns", []):

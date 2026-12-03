@@ -211,12 +211,13 @@ def capture(process: str, js: str, label: str, seconds: float = 5, spawn: bool =
     ]
     sections = [Section(
         "Sesi Frida", summary=summary, headline=f"{proc.name}: {box.total} pesan, {box.calls} panggilan tercatat",
-        source=source, limit="; ".join(limits),
+        source=source, limit="; ".join(limits), finding="pengamatan",
     )]
     if box.rows:
         sections.append(Section(
             "Pesan Frida", summary=box.rows[:15], detail=box.rows, headline=f"{len(box.rows)} pesan dari skrip",
             source=source, limit="isi pesan dikirim skrip; arti tiap nilai (HP, uang, dan lain-lain) harus ditafsirkan sendiri",
+            finding="pengamatan",
         ))
     sha = hashlib.sha256((str(time.time_ns()) + "\n".join(box.rows)).encode("utf-8")).hexdigest()
     name = re.sub(r"[^A-Za-z0-9._-]", "_", f"frida-{proc.name}")

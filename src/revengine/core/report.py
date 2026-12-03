@@ -10,6 +10,9 @@ from revengine.core.detect import Kind
 from revengine.core.walk import iter_files
 
 
+FINDINGS = ("pengamatan", "turunan", "dugaan", "tidak diketahui")
+
+
 @dataclass
 class Section:
     name: str
@@ -18,6 +21,11 @@ class Section:
     headline: str = ""  # one-line takeaway shown on the CLI result screen
     source: str = ""  # evidence: where in the file or tool output this came from
     limit: str = ""  # what this finding does NOT prove
+    finding: str = ""  # one of FINDINGS, or "" when not marked yet
+
+    def __post_init__(self) -> None:
+        if self.finding and self.finding not in FINDINGS:
+            raise ValueError(f"finding must be one of {FINDINGS}, got {self.finding!r}")
 
     @property
     def slug(self) -> str:
@@ -76,6 +84,7 @@ class Report:
                     "summary": s.summary,
                     "source": s.source,
                     "limit": s.limit,
+                    "finding": s.finding,
                     **({"detail": s.detail} if with_detail else {}),
                 }
                 for s in self.sections
