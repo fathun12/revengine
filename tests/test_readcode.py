@@ -43,7 +43,7 @@ def test_summarize_shapes(tmp_path):
 
 
 def test_summarize_rejects_other_files(tmp_path):
-    p = tmp_path / "a.py"
+    p = tmp_path / "a.txt"
     p.write_text("x = 1", encoding="utf-8")
     with pytest.raises(ValueError):
         readcode.summarize(p)

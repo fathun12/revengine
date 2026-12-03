@@ -175,7 +175,7 @@ def find_feature(target: str, feature: str) -> str:
 
 @mcp.tool()
 def read_code(target: str, file: str) -> str:
-    """Summarize one TS/JS file of a source project (folder, .zip or GitHub URL).
+    """Summarize one TS/JS, C/C++ or Python file of a source project (folder, .zip or GitHub URL).
 
     file is a path relative to the project root. Shows every export with its doc comment,
     the fields of interfaces and types, the methods of classes, and the local files it imports.

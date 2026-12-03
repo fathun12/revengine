@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from revengine.core import readcode_native
+
 SUFFIXES = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
 MAX_BYTES = 2_000_000
 MAX_EXPORTS = 60
@@ -70,6 +72,8 @@ def _shape(lines: list[str], i: int, kind: str) -> list[str]:
 
 def summarize(path: Path) -> list[str]:
     path = Path(path)
+    if path.suffix.lower() in readcode_native.SUFFIXES:
+        return readcode_native.summarize(path)
     if path.suffix.lower() not in SUFFIXES:
         raise ValueError(f"Only TS/JS files are supported, got '{path.suffix}'")
     if path.stat().st_size > MAX_BYTES:
