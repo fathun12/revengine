@@ -280,6 +280,10 @@ def crawl_web_ui(
     includes: list[str] | None = None,
     excludes: list[str] | None = None,
     max_depth: int | None = None,
+    allow_subdomains: bool = False,
+    allow_query: bool = False,
+    hash_routes: bool = False,
+    dedupe: bool = False,
 ) -> str:
     """Read the UI and motion of several pages of ONE site (same host, max 20 pages, robots.txt respected) in a headless Edge/Chrome.
 
@@ -287,6 +291,8 @@ def crawl_web_ui(
     those ids, then the crawl index: pages read, pages skipped by robots.txt, and every link that was
     not visited with the reason. use_sitemap picks varied page types from sitemap.xml. includes/excludes
     are regex lists tested on the URL path; max_depth counts link hops from the start page.
+    allow_subdomains follows subdomains of the start host; allow_query follows URLs with a query string;
+    hash_routes keeps #/route links as separate pages (SPA sites); dedupe treats http/https, www, trailing slash and index.html as one page.
     Takes about 45 seconds per page. The pages' own JavaScript runs (no clicks, no typing), so
     confirm_run_page must be true. Use only on sites you may analyze. Local addresses are refused.
     """
@@ -300,6 +306,10 @@ def crawl_web_ui(
         excludes=excludes or (),
         max_depth=max_depth,
         use_sitemap=use_sitemap,
+        allow_subdomains=allow_subdomains,
+        allow_query=allow_query,
+        hash_routes=hash_routes,
+        dedupe=dedupe,
     )
     heads = [f"{report.report_id}: sections for get_section: {', '.join(_details(folder)) or '-'}" for report, folder in done]
     body = index.read_text(encoding="utf-8") if index else (done[0][1] / "report.md").read_text(encoding="utf-8")

@@ -742,9 +742,17 @@ def _site(url: str) -> str:
     return (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
 
 
-def _norm(url: str) -> str:
+def _norm(url: str, hash_routes: bool = False) -> str:
     s = urllib.parse.urlsplit(url)
-    return urllib.parse.urlunsplit((s.scheme, s.netloc.lower(), s.path or "/", s.query, ""))
+    frag = s.fragment if hash_routes and len(s.fragment) >= 2 and s.fragment.startswith(("/", "!/")) else ""
+    return urllib.parse.urlunsplit((s.scheme, s.netloc.lower(), s.path or "/", s.query, frag))
+
+
+def _canon(url: str) -> str:
+    """Key that treats http/https, www, trailing slash and index.html/index.php as one page (Firecrawl generateURLPermutations)."""
+    s = urllib.parse.urlsplit(url)
+    path = re.sub(r"/index\.(?:html|php)$", "/", s.path or "/").rstrip("/") or "/"
+    return s.netloc.lower().removeprefix("www.") + path + ("?" + s.query if s.query else "") + ("#" + s.fragment if s.fragment else "")
 
 
 REJECT_TEXT = {
@@ -759,16 +767,17 @@ REJECT_TEXT = {
 }
 
 
-def _reject(link: str, base: str) -> str:
+def _reject(link: str, base: str, allow_query: bool = False, subdomains: bool = False) -> str:
     """Why a link is not worth visiting ('' = visit it)."""
     s = urllib.parse.urlsplit(link)
     if s.scheme not in ("http", "https"):
         return "scheme"
-    if _site(link) != _site(base):
+    host, root = _site(link), _site(base)
+    if host != root and not (subdomains and host.endswith("." + root)):
         return "external"
     if s.path.lower().endswith(SKIP_EXT):
         return "file"
-    if s.query:
+    if s.query and not allow_query:
         return "query"
     return ""
 
@@ -911,18 +920,39 @@ def _write_index(start: str, pages, skipped, failed, rejected=None, sitemap_coun
     return path
 
 
-def _landed(report: Report, requested: str) -> str:
+def _landed(report: Report, requested: str, hash_routes: bool = False) -> str:
     m = re.search(r"\(dialihkan ke (.+)\)$", getattr(report, "source_url", "") or "")
-    return _norm(m.group(1) if m else requested)
+    return _norm(m.group(1) if m else requested, hash_routes)
 
 
-def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None, includes=(), excludes=(), max_depth=None, use_sitemap=False):
-    """Read up to max_pages pages of one site (same host, no query URLs, robots.txt respected).
+def crawl(
+    url: str,
+    max_pages: int = 1,
+    allow_local: bool = False,
+    progress=None,
+    includes=(),
+    excludes=(),
+    max_depth=None,
+    use_sitemap=False,
+    allow_subdomains=False,
+    allow_query=False,
+    hash_routes=False,
+    dedupe=False,
+):
+    """Read up to max_pages pages of one site (same host, robots.txt respected).
     includes/excludes: regex lists tested on the path of discovered links; max_depth: link hops from the start page.
     use_sitemap: also queue varied pages listed in the site's sitemap (they count as one hop from the start page).
+    allow_subdomains: also follow subdomains of the start host; allow_query: follow URLs that have a query string;
+    hash_routes: keep #/route and #!/route fragments as separate pages; dedupe: treat http/https, www, trailing slash and index.html as one page.
     The start URL is read even if robots.txt disallows it, because you gave it explicitly.
     Returns (pages, skipped, failed, index_path)."""
     from revengine.core.pipeline import save
+
+    def norm(u: str) -> str:
+        return _norm(u, hash_routes)
+
+    def key(u: str) -> str:
+        return _canon(u) if dedupe else u
 
     inc_re, exc_re = _compile(includes), _compile(excludes)
     limit = max(1, min(int(max_pages), MAX_PAGES))
@@ -934,9 +964,9 @@ def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None
         website.check_url(url, allow_local)
         raw = _sitemap_urls(url, robots)
         sitemap_count = len(raw)
-        ok = [u for u in raw if not _reject(u, url) and not _path_reject(_norm(u), inc_re, exc_re)]
+        ok = [u for u in raw if not _reject(u, url, allow_query, allow_subdomains) and not _path_reject(norm(u), inc_re, exc_re)]
         extra = _diverse(ok, limit)
-    queue, seen = [(url, 0)], {_norm(url)}
+    queue, seen = [(url, 0)], {key(norm(url))}
     pages, skipped, failed = [], [], []
     rejected: dict[str, str] = {}
     done: set[str] = set()
@@ -946,7 +976,7 @@ def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None
         if cur != url and robots is not None and not robots.can_fetch("*", cur):
             skipped.append(cur)
             continue
-        if _norm(cur) in done:
+        if key(norm(cur)) in done:
             continue
         if tries and delay:
             time.sleep(delay)
@@ -960,17 +990,17 @@ def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None
                 raise
             failed.append((cur, str(exc)))
             continue
-        landed = _landed(report, cur)
-        if _site(landed) != _site(base):
+        landed = _landed(report, cur, hash_routes)
+        if _reject(landed, base, True, allow_subdomains) == "external":
             if cur != url:
                 rejected[cur] = "moved"
                 continue
             base = landed
             robots = _robots(landed) if limit > 1 else None
             delay = _delay(robots)
-        if landed in done:
+        if key(landed) in done:
             continue
-        done.update({landed, _norm(cur)})
+        done.update({key(landed), key(norm(cur))})
         folder = save(report)
         write_shots(folder, shots)
         pages.append((report, folder))
@@ -978,18 +1008,18 @@ def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None
             links = list(extra) + list(links)
             extra = []
         for link in links:
-            why = _reject(link, base)
+            why = _reject(link, base, allow_query, allow_subdomains)
             if why:
                 rejected.setdefault(link, why)
                 continue
-            n = _norm(link)
-            if n in seen:
+            n = norm(link)
+            if key(n) in seen:
                 continue
             why = "depth" if max_depth is not None and depth + 1 > max_depth else _path_reject(n, inc_re, exc_re)
             if why:
                 rejected.setdefault(n, why)
                 continue
-            seen.add(n)
+            seen.add(key(n))
             queue.append((n, depth + 1))
     index = _write_index(url, pages, skipped, failed, rejected, sitemap_count) if limit > 1 else None
     return pages, skipped, failed, index

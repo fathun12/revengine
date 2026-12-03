@@ -1,13 +1,17 @@
 """Read a web page's UI and motion (animations, transitions, scroll reveals) in a headless browser.
 
 Usage:
-  python -m revengine.cli.webui_cli <url> [--ya] [--lokal] [--halaman=N] [--sitemap] [--depth=N] [--include=REGEX] [--exclude=REGEX]
+  python -m revengine.cli.webui_cli <url> [--ya] [--lokal] [--halaman=N] [--sitemap] [--depth=N] [--include=REGEX] [--exclude=REGEX] [--subdomain] [--query] [--hash] [--dedupe]
     --ya         skip the confirmation question
     --halaman=N  read up to N pages of the same site (default 1, maximum 20)
     --sitemap    also pick varied pages from the site's sitemap.xml
     --depth=N    follow links at most N hops from the start page
     --include=R  only visit pages whose path matches regex R (repeatable)
     --exclude=R  skip pages whose path matches regex R (repeatable)
+    --subdomain  also follow subdomains of the start host
+    --query      also follow URLs with a query string (?page=2)
+    --hash       keep #/route and #!/route links as separate pages (SPA sites)
+    --dedupe     treat http/https, www, trailing slash and index.html as one page
     --lokal  allow localhost or private addresses
 """
 
@@ -37,7 +41,18 @@ def main() -> None:
         return
     try:
         done, skipped, failed, index = webui.crawl(
-            url, pages, local, lambda i, n, u: print(f"[{i}/{n}] {u}"), includes=includes, excludes=excludes, max_depth=depth, use_sitemap="--sitemap" in args
+            url,
+            pages,
+            local,
+            lambda i, n, u: print(f"[{i}/{n}] {u}"),
+            includes=includes,
+            excludes=excludes,
+            max_depth=depth,
+            use_sitemap="--sitemap" in args,
+            allow_subdomains="--subdomain" in args,
+            allow_query="--query" in args,
+            hash_routes="--hash" in args,
+            dedupe="--dedupe" in args,
         )
     except (ValueError, RuntimeError, TimeoutError) as exc:
         print(f"Gagal: {exc}")

@@ -143,6 +143,38 @@ def test_crawl_uses_sitemap_for_variety(monkeypatch, tmp_path):
     assert "Sitemap: 3 URL ditemukan" in index.read_text(encoding="utf-8")
 
 
+def test_norm_hash_routes_and_canon():
+    assert webui._norm("https://a.com/#/about") == "https://a.com/"
+    assert webui._norm("https://a.com/#/about", True) == "https://a.com/#/about"
+    assert webui._norm("https://a.com/#top", True) == "https://a.com/"
+    assert webui._canon("http://www.a.com/x/index.html") == webui._canon("https://a.com/x/") == webui._canon("https://a.com/x")
+
+
+def test_reject_options():
+    base = "https://www.a.com/"
+    assert webui._reject("https://blog.a.com/x", base) == "external"
+    assert webui._reject("https://blog.a.com/x", base, subdomains=True) == ""
+    assert webui._reject("https://a.com/x?p=2", base) == "query"
+    assert webui._reject("https://a.com/x?p=2", base, allow_query=True) == ""
+    assert webui._reject("https://evila.com/x", base, subdomains=True) == "external"
+
+
+def test_crawl_options_hash_query_dedupe(monkeypatch, tmp_path):
+    site = {
+        "https://a.com/": (
+            ["http://www.a.com/x/", "https://a.com/x", "https://a.com/x/index.html", "https://a.com/#/team", "https://a.com/p?page=2", "https://blog.a.com/z"],
+            None,
+        ),
+        "http://www.a.com/x/": ([], None),
+        "https://a.com/#/team": ([], None),
+        "https://a.com/p?page=2": ([], None),
+        "https://blog.a.com/z": ([], None),
+    }
+    visited = _fake_crawl(monkeypatch, tmp_path, site)
+    webui.crawl("https://a.com/", 9, allow_subdomains=True, allow_query=True, hash_routes=True, dedupe=True)
+    assert visited == ["https://a.com/", "http://www.a.com/x/", "https://a.com/#/team", "https://a.com/p?page=2", "https://blog.a.com/z"]
+
+
 def test_grid_columns_ignore_line_names():
     js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvStructure" in v)
     assert "ncol(cx.gridTemplateColumns)" in js and "ncol(c.gridTemplateColumns)" in js
