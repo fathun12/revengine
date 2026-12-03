@@ -33,3 +33,19 @@ def test_mirip_ui_prompt():
     report = webui.build_report("https://example.com/", {}, [], {}, [], hovers)
     text = mirip.render(report)
     assert "Efek hover" in text and "animasi" in text.lower()
+
+def test_merge_css_from_text():
+    css = "@keyframes fade{0%{opacity:0}100%{opacity:1}} :root{--a:#fff;} a{transition:color .3s;} b{position:sticky}"
+    prep = webui._merge_css({"rules": {}, "keyframes": [], "vars": {}}, [css])
+    assert [k["name"] for k in prep["keyframes"]] == ["fade"]
+    assert prep["vars"]["--a"] == "#fff"
+    assert prep["rules"]["transition"] == 1 and prep["rules"]["sticky"] == 1
+
+
+def test_url_hover_detail_and_detached():
+    hv = [{"sel": "p", "changed": {}, "transition": "all 0s"}]
+    report = webui.build_report("https://example.com/a", {}, [], {"detached": 3}, [], hv)
+    assert report.source_url == "https://example.com/a"
+    hover = next(s for s in report.sections if s.name == "Efek hover")
+    assert any("tanpa perubahan" in d for d in hover.detail)
+    assert "3 elemen dilepas" in "\n".join(next(s for s in report.sections if s.name == "Reveal saat scroll").summary)

@@ -41,6 +41,7 @@ class Report:
     sections: list[Section] = field(default_factory=list)
     workdir: Path | None = None  # folder where this analysis writes its files
     scan_limit: int | None = None  # set by an analyzer: only this many bytes are worth scanning for strings
+    source_url: str = ""  # set by the web UI reader: the page address that was read
 
     @property
     def report_id(self) -> str:

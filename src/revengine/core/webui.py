@@ -194,16 +194,19 @@ DEFS = r"""
   window.__rvStep = async (y) => {
     window.scrollTo(0, y); await sleep(350); stepNo++;
     for (const t of tracked) {
+      if (!t.e.isConnected) { t.gone = true; continue; }
       const s = snap(t.e), k = key(s);
       if (k !== t.last) { t.changes++; if (t.first < 0) t.first = stepNo - 1; t.last = k; t.cur = s; }
     }
-    return JSON.stringify({ y: Math.round(window.scrollY), anims: document.getAnimations().length });
+    return JSON.stringify({ y: Math.round(window.scrollY), anims: document.getAnimations().length, raf: window.__rv ? window.__rv.raf : 0 });
   };
 
   window.__rvFinal = async () => {
     window.scrollTo(0, 0); await sleep(900);
     const res = [];
+    let detached = 0;
     for (const t of tracked) {
+      if (t.gone) { detached++; continue; }
       if (t.changes === 0) continue;
       const c1 = clsOf(t.e).split(/\s+/).filter(Boolean), c0 = t.cls0.split(/\s+/).filter(Boolean);
       const added = c1.filter((x) => !c0.includes(x)).slice(0, 4), removed = c0.filter((x) => !c1.includes(x)).slice(0, 4);
@@ -211,7 +214,7 @@ DEFS = r"""
       res.push({ el: sel(t.e), kind, first: t.first, changes: t.changes, from: t.s0, to: t.cur, added, removed, reverts: key(snap(t.e)) === key(t.s0) });
     }
     res.sort((a, b) => a.first - b.first);
-    return JSON.stringify({ tracked: tracked.length, reveals: res.slice(0, 300) });
+    return JSON.stringify({ tracked: tracked.length, detached, reveals: res.slice(0, 300) });
   };
   let hov = [];
   const HK = ['opacity', 'transform', 'scale', 'translate', 'color', 'background', 'shadow', 'filter', 'border', 'outline', 'textDecoration', 'width', 'height'];
@@ -223,9 +226,10 @@ DEFS = r"""
     window.scrollTo(0, 0); await sleep(300);
     hov = [];
     const seen = new Set();
+    const pool = [];
     const cand = document.querySelectorAll('a[href], button, [role="button"], [role="tab"], summary, input[type="submit"], [class*="card"], [class*="btn"], [class*="button"], [class*="item"], img');
     for (const e of cand) {
-      if (hov.length >= 20) break;
+      if (pool.length >= 400) break;
       const r = e.getBoundingClientRect();
       if (r.width < 20 || r.height < 12 || r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) continue;
       const cs = getComputedStyle(e);
@@ -236,9 +240,20 @@ DEFS = r"""
       const hit = document.elementFromPoint(x, y);
       if (!hit || !(e === hit || e.contains(hit))) continue;
       seen.add(s);
-      hov.push({ e, s, x, y, b: null });
+      const ms = (v) => v.split(',').map((q) => (parseFloat(q) || 0) * (q.trim().endsWith('ms') ? 1 : 1000));
+      const dur = Math.max(...ms(cs.transitionDuration)), dly = Math.max(...ms(cs.transitionDelay));
+      const interest = (cs.cursor === 'pointer' ? 2 : 0) + (dur > 0 ? 2 : 0) + (/^(A|BUTTON|SUMMARY)$/.test(e.tagName) ? 1 : 0);
+      if (interest > 0) pool.push({ e, s, x, y, b: null, interest, ms: dur + dly, band: Math.min(3, Math.floor(y / (innerHeight / 4))) });
     }
-    return JSON.stringify(hov.map((h, i) => ({ i, s: h.s, x: h.x, y: h.y })));
+    pool.sort((a, b) => b.interest - a.interest);
+    const perBand = [0, 0, 0, 0];
+    for (const p of pool) {
+      if (hov.length >= 20) break;
+      if (perBand[p.band] >= 6) continue;
+      perBand[p.band]++;
+      hov.push(p);
+    }
+    return JSON.stringify(hov.map((h, i) => ({ i, s: h.s, x: h.x, y: h.y, wait: Math.min(Math.round(h.ms) + 200, 1700) })));
   };
   window.__rvHoverBefore = (i) => { hov[i].b = HS(hov[i].e); return 'ok'; };
   window.__rvHoverAfter = (i) => {
@@ -249,6 +264,88 @@ DEFS = r"""
   return 'ok';
 })()
 """
+
+
+KF_RE = re.compile(r"@(?:-webkit-|-moz-)?keyframes\s+([\w-]+)\s*\{")
+ROOT_RE = re.compile(r"(?:^|[},\s])(?::root|html|body)\s*\{([^{}]*)\}")
+VAR_RE = re.compile(r"(--[\w-]+)\s*:\s*([^;]+);?")
+CSS_COUNTS = {
+    "transition": re.compile(r"(?<![\w-])transition(?:-property|-duration)?\s*:"),
+    "animation": re.compile(r"(?<![\w-])animation(?:-name)?\s*:"),
+    "timeline": re.compile(r"(?<![\w-])(?:animation-timeline|scroll-timeline|view-timeline)(?:-name)?\s*:"),
+    "sticky": re.compile(r"position\s*:\s*sticky"),
+    "snap": re.compile(r"scroll-snap-type\s*:"),
+    "smooth": re.compile(r"scroll-behavior\s*:\s*smooth"),
+    "willChange": re.compile(r"will-change\s*:"),
+    "backdrop": re.compile(r"backdrop-filter\s*:"),
+    "clip": re.compile(r"clip-path\s*:"),
+}
+
+
+def _block(text: str, start: int) -> str:
+    depth, i = 1, start
+    while i < len(text) and depth:
+        depth += (text[i] == "{") - (text[i] == "}")
+        i += 1
+    return text[start : i - 1]
+
+
+def _sheet_texts(cdp: _Cdp) -> list[str]:
+    """Stylesheet source via CDP: works for cross-origin sheets that the CSSOM refuses to read."""
+    out, total = [], 0
+    for sid in cdp.sheets[:120]:
+        try:
+            text = cdp.call("CSS.getStyleSheetText", styleSheetId=sid).get("text", "")
+        except RuntimeError:
+            continue
+        total += len(text)
+        if total > 6_000_000:
+            break
+        out.append(text)
+    return out
+
+
+def _merge_css(prep: dict, texts: list[str]) -> dict:
+    kf = list(prep.get("keyframes") or [])
+    names = {k["name"] for k in kf}
+    rules = dict(prep.get("rules") or {})
+    found = {k: 0 for k in CSS_COUNTS}
+    vars_ = dict(prep.get("vars") or {})
+    for text in texts:
+        for m in KF_RE.finditer(text):
+            if m.group(1) not in names and len(kf) < 80:
+                names.add(m.group(1))
+                kf.append({"name": m.group(1), "frames": re.sub(r"\s+", " ", _block(text, m.end()))[:500]})
+        for key, rx in CSS_COUNTS.items():
+            found[key] += len(rx.findall(text))
+        for m in ROOT_RE.finditer(text):
+            for name, value in VAR_RE.findall(m.group(1)):
+                if name not in vars_ and len(vars_) < 60:
+                    vars_[name] = value.strip()[:60]
+    for key, n in found.items():
+        rules[key] = max(int(rules.get(key, 0)), n)
+    prep.update(keyframes=kf, rules=rules, vars=vars_, cssFromText=len(texts))
+    return prep
+
+
+COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
+HOVER_RE = re.compile(r"([^{}]*:hover[^{}]*)\{([^{}]*)\}")
+
+
+def _hover_rules(texts: list[str]) -> list[str]:
+    """Rules written with :hover in the CSS source (regex, so approximate)."""
+    out, seen = [], set()
+    for text in texts:
+        for m in HOVER_RE.finditer(COMMENT_RE.sub("", text)):
+            sel = re.sub(r"\s+", " ", m.group(1)).strip()
+            body = re.sub(r"\s+", " ", m.group(2)).strip()
+            if not body or (sel, body) in seen:
+                continue
+            seen.add((sel, body))
+            out.append(f"{sel[:100]} {{ {body[:140]} }}")
+            if len(out) >= 120:
+                return out
+    return out
 
 
 def find_browser() -> str | None:
@@ -274,10 +371,15 @@ class _Cdp:
         self.n = 0
         self.events: list[str] = []
         self.status = 0
+        self.sheets: list[str] = []
 
     def _note(self, msg) -> None:
         self.events.append(msg["method"])
         p = msg.get("params") or {}
+        if msg["method"] == "CSS.styleSheetAdded" and len(self.sheets) < 300:
+            sid = (p.get("header") or {}).get("styleSheetId")
+            if sid:
+                self.sheets.append(sid)
         if msg["method"] == "Network.responseReceived" and p.get("type") == "Document" and not self.status:
             self.status = int((p.get("response") or {}).get("status") or 0)
 
@@ -370,6 +472,11 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         cdp = _Cdp(_target_ws(port))
         cdp.call("Page.enable")
         cdp.call("Network.enable")
+        try:
+            cdp.call("DOM.enable")
+            cdp.call("CSS.enable")
+        except RuntimeError:
+            pass
         ua = cdp.call("Browser.getVersion").get("userAgent", "").replace("Headless", "")
         if ua:
             cdp.call("Emulation.setUserAgentOverride", userAgent=ua)
@@ -388,6 +495,11 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         time.sleep(settle)
         cdp.js(DEFS)
         prep = json.loads(cdp.js("window.__rvPrep()"))
+        texts = _sheet_texts(cdp)
+        if prep.get("blockedSheets"):
+            prep = _merge_css(prep, texts)
+        prep["hoverRules"] = _hover_rules(texts)
+        landed = str(cdp.js("location.href") or url)
         vh, height = max(int(prep.get("vh") or 768), 1), int(prep.get("scrollHeight") or 0)
         max_y = max(height - vh, 0)
         count = min(MAX_STEPS, math.ceil(max_y / (vh * 0.7)) + 1) if max_y else 1
@@ -408,7 +520,7 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
                 time.sleep(0.25)
                 cdp.js(f"window.__rvHoverBefore({t['i']})")
                 cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=t["x"], y=t["y"])
-                time.sleep(0.45)
+                time.sleep(float(t.get("wait", 450)) / 1000)
                 hovers.append(json.loads(cdp.js(f"window.__rvHoverAfter({t['i']})")))
         except (RuntimeError, TimeoutError, ValueError):
             pass
@@ -418,6 +530,8 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
         shutil.rmtree(profile, ignore_errors=True)
     report = build_report(url, prep, steps, final, sorted(shots), hovers)
+    if landed.rstrip("/") != url.rstrip("/"):
+        report.source_url = f"{url} (dialihkan ke {landed})"
     report.workdir = WORKSPACE / report.report_id
     return report, shots, list(prep.get("links") or [])
 
@@ -548,6 +662,9 @@ def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_name
     lines.append(f"IntersectionObserver dibuat {hook.get('io', 0)}x" + (f" (opsi: {'; '.join(io_opts[:3])})" if io_opts else ""))
     lines.append(f"Listener: scroll {hook.get('scroll', 0)}, wheel {hook.get('wheel', 0)}, mousemove {hook.get('mousemove', 0)}, pointermove {hook.get('pointermove', 0)}")
     lines.append(f"requestAnimationFrame ~{raf}/detik saat halaman diam" + (" (ada loop animasi terus-menerus)" if raf >= 20 else ""))
+    rafs = [int(s["raf"]) for s in steps if "raf" in s]
+    if len(rafs) > 1:
+        lines.append(f"requestAnimationFrame selama digulir: {rafs[-1] - rafs[0]} panggilan dalam {len(rafs)} langkah")
     lines.append(f"Element.animate (Web Animations API) dipanggil {len(waapi)}x")
     sections.append(
         Section(
@@ -573,7 +690,9 @@ def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_name
     if g("animations"):
         css += ["Animasi CSS terpasang (nama | durasi | easing | ulang | tunda):"] + [f"  {a}" for a in g("animations")[:10]]
     if g("blockedSheets"):
-        css.append(f"Stylesheet lintas-asal yang tidak bisa dibaca: {g('blockedSheets')}")
+        css.append(f"Stylesheet lintas-asal yang tidak bisa dibaca lewat CSSOM: {g('blockedSheets')}")
+    if g("cssFromText"):
+        css.append(f"Teks stylesheet dibaca lewat CDP: {g('cssFromText')} berkas (hitungan aturan dari teks = perkiraan)")
     sections.append(
         Section(
             "Animasi CSS", headline=f"{len(kf)} keyframes, {rules.get('transition', 0)} aturan transition", summary=css,
@@ -617,6 +736,8 @@ def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_name
         f"Dipantau {final.get('tracked', 0)} elemen; {len(reveals)} berubah saat digulir (tinggi halaman {prep.get('scrollHeight')}px, {len(steps)} langkah)",
         "Jumlah animasi aktif tiap langkah scroll: " + ",".join(str(s.get("anims")) for s in steps),
     ]
+    if final.get("detached"):
+        head.append(f"{final['detached']} elemen dilepas dari halaman saat digulir (tidak dihitung sebagai reveal)")
     if kinds:
         head.append("Jenis: " + ", ".join(f"{k} x{v}" for k, v in kinds.items()))
     sections.append(
@@ -628,7 +749,8 @@ def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_name
         )
     )
 
-    if hovers:
+    hrules = list(g("hoverRules") or [])
+    if hovers or hrules:
         changed = [h for h in hovers if h.get("changed")]
         hrows = []
         for h in changed:
@@ -637,9 +759,9 @@ def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_name
         sections.append(
             Section(
                 "Efek hover", headline=f"{len(changed)} dari {len(hovers)} elemen berubah saat hover",
-                summary=[f"Diuji {len(hovers)} elemen yang terlihat di layar awal; {len(changed)} berubah"] + hrows[:20] + ([] if hrows else ["Tidak ada perubahan gaya terlihat"]),
-                detail=hrows, source="kursor digerakkan ke tengah tiap elemen (tanpa klik), lalu gaya sebelum dan sesudah dibandingkan",
-                limit="maksimal 20 elemen yang terlihat di layar awal; efek dengan jeda lebih dari 0,45 detik atau yang dipicu klik tidak tertangkap",
+                summary=[f"Diuji {len(hovers)} elemen; {len(changed)} berubah. Aturan :hover yang tertulis di CSS: {len(hrules)}"] + hrows[:15] + ([] if hrows else ["Tidak ada perubahan gaya terlihat pada elemen yang diuji"]) + [f"CSS :hover | {r}" for r in hrules[:15]],
+                detail=hrows + [f"{h['sel']} | tanpa perubahan | transisi: {_short(h.get('transition', '-'), 60)}" for h in hovers if not h.get("changed")] + [f"CSS :hover | {r}" for r in hrules], source="kursor digerakkan ke tengah tiap elemen (tanpa klik), lalu gaya sebelum dan sesudah dibandingkan",
+                limit="elemen uji dipilih dari yang terlihat di layar awal (maksimal 20, disebar per area layar); aturan :hover dibaca dengan regex dari teks CSS (perkiraan, hover yang diatur JavaScript tidak terbaca); efek di ::before/::after atau elemen anak tidak terukur oleh uji kursor",
                 finding="pengamatan",
             )
         )
@@ -676,4 +798,6 @@ def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_name
         )
 
     blob = json.dumps({"prep": prep, "steps": steps, "final": final}, sort_keys=True).encode()
-    return Report(name, Kind.WEBSITE, len(blob), hashlib.sha256(blob).hexdigest(), sections)
+    report = Report(name, Kind.WEBSITE, len(blob), hashlib.sha256(blob).hexdigest(), sections)
+    report.source_url = url
+    return report

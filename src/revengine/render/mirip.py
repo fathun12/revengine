@@ -54,7 +54,7 @@ NATIVE_HINT = (
 
 
 def _render_ui(report: Report, ui) -> str:
-    out = [UI_INTRO, f"Situs: {report.file}"]
+    out = [UI_INTRO, f"Situs: {report.source_url or report.file}"]
     for s in ui:
         out += ["", f"## {s.name}", *[f"- {line.rstrip()}" for line in s.summary]]
         if s.limit:

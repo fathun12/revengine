@@ -43,3 +43,15 @@ def test_find_browser_env(tmp_path, monkeypatch):
 def test_local_address_refused():
     with pytest.raises(ValueError):
         webui.capture("http://127.0.0.1/", False)
+
+def test_hover_rules():
+    css = "a{color:red} .btn:hover{opacity:.8} /* x */ @media (min-width:1px){.x:hover::after{width:100%}}"
+    rules = webui._hover_rules([css])
+    assert len(rules) == 2 and rules[0].startswith(".btn:hover") and "width:100%" in rules[1]
+
+
+def test_hover_rules_in_report():
+    prep = dict(PREP, hoverRules=[".btn:hover { opacity:.8 }"])
+    report = webui.build_report("https://example.com/a", prep, STEPS, FINAL, [], [])
+    hover = next(s for s in report.sections if s.name == "Efek hover")
+    assert any("CSS :hover" in line for line in hover.summary)
