@@ -98,6 +98,7 @@ def _header(pe: pefile.PE) -> Section:
         summary=summary,
         source="header PE (FILE_HEADER dan OPTIONAL_HEADER), dibaca dengan pefile",
         limit="waktu kompilasi bisa dipalsukan; deteksi .NET hanya dari direktori CLR",
+        finding="pengamatan",
     )
 
 
@@ -153,6 +154,7 @@ def _sections(pe: pefile.PE, report: Report) -> Section:
         summary=summary,
         source="tabel bagian PE dan data setelah bagian terakhir (overlay); entropi dihitung dari isi file",
         limit="entropi tinggi hanya petunjuk, bukan bukti file dipack; overlay diukur dari 4 MB pertama",
+        finding="turunan",
     )
 
 
@@ -176,6 +178,7 @@ def _imports(pe: pefile.PE) -> Section:
             summary=[note],
             source="tabel import PE (kosong atau tidak terbaca)",
             limit="program yang dipack sering memuat import saat berjalan, jadi daftar ini bisa kosong padahal ada",
+            finding="pengamatan",
         )
 
     by_category: dict[str, list[str]] = {}
@@ -197,6 +200,7 @@ def _imports(pe: pefile.PE) -> Section:
         detail=detail,
         source="tabel import PE; daftar lengkap di detail\\import.txt",
         limit="import hanya menunjukkan fungsi yang bisa dipanggil, bukan yang pasti dipakai; kategori mencurigakan berdasar nama saja",
+        finding="turunan",
     )
 
 
@@ -218,4 +222,5 @@ def _exports(pe: pefile.PE) -> Section | None:
         detail=names,
         source="tabel export PE; daftar lengkap di detail\\export.txt",
         limit="nama export tidak menjelaskan isi atau fungsi sebenarnya",
+        finding="pengamatan",
     )

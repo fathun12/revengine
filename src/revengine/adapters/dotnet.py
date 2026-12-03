@@ -184,4 +184,5 @@ def _build(types: Types) -> Section:
         detail=detail,
         source="tabel metadata .NET (TypeDef, Field, Method), dibaca dengan dnfile",
         limit="kecocokan nama (hp, gold, dll.) hanya petunjuk; nilai asli di game belum terbukti. Class buatan compiler dibuang",
+        finding="turunan",
     )

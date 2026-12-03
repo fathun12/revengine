@@ -97,5 +97,6 @@ def run(path: Path, report: Report) -> None:
             detail=detail,
             source="teks ASCII dan UTF-16 (minimal 5 karakter) dari isi file, dikelompokkan dengan regex",
             limit="string terenkripsi atau dibangun saat berjalan tidak terlihat; sebagian derau disaring, jadi ada yang mungkin ikut terbuang",
+            finding="turunan",
         )
     )

@@ -153,6 +153,7 @@ def run(path: Path, report: Report) -> None:
             detail=detail,
             source="rekaman aset (alamat nama, panjang, alamat isi, panjang) di bagian data .exe; isi dibuka dengan Brotli",
             limit="hanya aset yang formatnya cocok dengan pola ini; perintah invoke dicari dengan regex, jadi yang dibangun dinamis tidak terlihat",
+            finding="turunan",
         )
     )
 
@@ -190,4 +191,5 @@ def _contract(assets: dict[str, bytes]) -> Section | None:
         summary=summary,
         source="panggilan invoke(...) di berkas JS/HTML yang diekstrak dari .exe",
         limit="dibaca dengan regex: argumen yang dibangun dinamis atau tipe datanya tidak terlihat; isi balasan dari sisi Rust harus dilihat di cara JS memakainya",
+        finding="dugaan",
     )

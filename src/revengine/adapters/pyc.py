@@ -75,6 +75,7 @@ def _content(body: bytes) -> Section:
         headline=f"{len(functions)} fungsi, {len(imports)} import terbaca",
         source="objek kode hasil marshal; instruksi IMPORT_NAME dan konstanta string",
         limit="import dinamis (importlib, __import__) tidak terlihat; ini bukan dekompilasi ke kode sumber",
+        finding="turunan",
         summary=summary,
         detail=detail,
     )
@@ -102,6 +103,7 @@ def run(path: Path, report: Report) -> None:
             summary=summary,
             source="16 byte pertama file .pyc (magic number dan penanda)",
             limit="versi ditebak dari tabel magic number kami; waktu sumber bisa dipalsukan",
+            finding="turunan",
         )
     )
     if readable:

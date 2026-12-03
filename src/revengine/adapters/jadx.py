@@ -130,6 +130,7 @@ def _manifest(root: ET.Element) -> tuple[Section, Section, str]:
         summary=summary,
         source="resources\\AndroidManifest.xml hasil JADX",
         limit="manifest bisa diubah saat build; komponen exported belum tentu bisa disalahgunakan",
+        finding="pengamatan",
     )
     return manifest, _permissions(root), package
 
@@ -161,6 +162,7 @@ def _permissions(root: ET.Element) -> Section:
         detail=full,
         source="elemen uses-permission di AndroidManifest.xml",
         limit="izin yang diminta belum tentu dipakai; daftar sensitif adalah pilihan kami, bukan standar",
+        finding="turunan",
     )
 
 
@@ -184,6 +186,7 @@ def _code(src: Path, package: str, errors: int) -> Section:
         detail=[f.as_posix() for f in files[:MAX_DETAIL]],
         source="folder sources\\ hasil JADX",
         limit="hasil dekompilasi bisa tidak lengkap atau salah; kode yang diacak (obfuscation) sulit dibaca",
+        finding="turunan",
     )
 
 
@@ -233,4 +236,5 @@ def _endpoints(out: Path) -> Section:
         detail=[*urls, "", *calls],
         source="URL dan anotasi Retrofit dicari dengan regex di kode aplikasi dan strings.xml",
         limit="pustaka umum dilewati; alamat yang disusun saat berjalan atau dienkripsi tidak terlihat",
+        finding="turunan",
     )

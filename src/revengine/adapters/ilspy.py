@@ -72,6 +72,7 @@ def run(path: Path, report: Report) -> None:
             detail=detail,
             source="ilspycmd; C# lengkap per class di folder ilspy\\ pada folder hasil",
             limit="hanya maksimal 12 class yang dipilih dari nama berbau trainer; baris dipilih dari kecocokan nama, bukan dari pemahaman logika",
+            finding="turunan",
         )
     )
 

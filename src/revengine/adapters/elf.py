@@ -112,6 +112,7 @@ def _header(is64: bool, order: str, kind: int, machine: int, entry: int, section
         summary=summary,
         source="header ELF, dibaca langsung dari byte file",
         limit="tanpa tabel bagian (di-strip), bagian lain tidak bisa dibaca",
+        finding="pengamatan",
     )
 
 
@@ -150,6 +151,7 @@ def _sections(data: bytes, rows: list[tuple], names: list[str]) -> Section | Non
         detail=lines,
         source="tabel bagian ELF; entropi dihitung dari isi tiap bagian",
         limit="entropi tinggi hanya petunjuk, bukan bukti file dipack",
+        finding="turunan",
     )
 
 
@@ -175,6 +177,7 @@ def _imports(names: list[str]) -> Section | None:
         detail=names,
         source="tabel simbol dinamis (.dynsym), simbol tak terdefinisi",
         limit="hanya fungsi yang bisa dipanggil, bukan yang pasti dipakai; kategori berdasar nama",
+        finding="turunan",
     )
 
 
@@ -197,4 +200,5 @@ def _exports(names: list[str]) -> Section | None:
         detail=names,
         source="tabel simbol dinamis (.dynsym), simbol terdefinisi",
         limit="nama export tidak menjelaskan isinya; deteksi JNI dan IL2CPP hanya dari awalan nama",
+        finding="turunan",
     )

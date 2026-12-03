@@ -171,5 +171,6 @@ def run(path: Path, report: Report) -> None:
             detail=detail,
             source="header dan isi app.asar; pola IPC, URL, dan pengaturan dicari dengan regex di berkas .js/.html",
             limit="regex tidak melihat kode yang dibangun dinamis atau diacak; node_modules tidak diperiksa; berkas di atas 2 MB tidak dipindai",
+            finding="turunan",
         )
     )
