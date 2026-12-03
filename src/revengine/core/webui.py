@@ -16,6 +16,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+import urllib.robotparser
 from pathlib import Path
 
 from revengine.core import website
@@ -25,11 +26,28 @@ from revengine.core.report import Report, Section
 
 WARNING = (
     "Halaman akan DIBUKA di browser tanpa tampilan (Edge/Chrome). JavaScript milik situs ikut berjalan "
-    "dan halaman digulir otomatis. Tidak ada klik atau pengisian form. Pakai hanya untuk situs yang boleh kamu analisis."
+    "dan halaman digulir otomatis; kursor digerakkan ke beberapa elemen (hover). Tidak ada klik atau pengisian form. "
+    "Mode banyak halaman: satu domain, maksimal 20 halaman, robots.txt dihormati. Pakai hanya untuk situs yang boleh kamu analisis."
 )
 CALL_TIMEOUT = 120
 LOAD_TIMEOUT = 30
 MAX_STEPS = 40
+MAX_PAGES = 20
+SKIP_EXT = (".pdf", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".zip", ".mp4", ".mp3", ".css", ".js", ".ico", ".xml", ".json", ".woff", ".woff2")
+HINTS = {
+    "[data-projection-id]": "Framer Motion",
+    "[data-framer-appear-id]": "situs Framer",
+    "[data-aos]": "AOS",
+    "[data-w-id]": "Webflow Interactions",
+    ".lenis": "Lenis (smooth scroll)",
+    "[data-splitting]": "Splitting.js",
+    "lottie-player": "Lottie",
+    "dotlottie-player": "Lottie",
+    "dotlottie-wc": "Lottie",
+    ".swiper": "Swiper",
+    ".wow": "WOW.js",
+    "[data-scroll-container]": "Locomotive Scroll",
+}
 LIB_RE = re.compile(
     r"(?<![A-Za-z])(gsap|scrolltrigger|lenis|locomotive|aos|anime|three|lottie|swiper|framer|splitting|barba|scrollreveal|rellax|pixi|spline|rive)(?![A-Za-z])",
     re.I,
@@ -88,7 +106,7 @@ DEFS = r"""
     out.scrollHeight = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);
     const g = ['gsap', 'ScrollTrigger', 'Lenis', 'lenis', 'AOS', 'anime', 'THREE', 'lottie', 'bodymovin', 'LocomotiveScroll', 'ScrollReveal', 'Swiper', 'WOW', 'Splitting', 'SplitType', 'Rellax', 'barba', 'Vivus', 'particlesJS', 'PIXI', 'Matter', 'ScrollMagic', 'TweenMax', 'TweenLite', 'Webflow', 'jQuery', 'React', 'Vue', '__NEXT_DATA__', '__NUXT__'];
     out.globals = g.filter((k) => { try { return typeof window[k] !== 'undefined'; } catch (x) { return false; } });
-    const markerSel = ['[data-aos]', '[data-scroll]', '[data-scroll-container]', '[data-sal]', '[data-wow-delay]', '.wow', '.swiper', '[data-framer-name]', '[data-w-id]', 'canvas', 'video', 'svg', 'lottie-player', 'dotlottie-player', '[class*="reveal"]', '[class*="fade"]', '[class*="parallax"]', '[class*="marquee"]'];
+    const markerSel = ['[data-aos]', '[data-scroll]', '[data-scroll-container]', '[data-sal]', '[data-wow-delay]', '.wow', '.swiper', '[data-framer-name]', '[data-framer-appear-id]', '[data-projection-id]', '.lenis', '[data-splitting]', 'dotlottie-wc', '[data-w-id]', 'canvas', 'video', 'svg', 'lottie-player', 'dotlottie-player', '[class*="reveal"]', '[class*="fade"]', '[class*="parallax"]', '[class*="marquee"]'];
     out.markers = {};
     for (const s of markerSel) { try { out.markers[s] = document.querySelectorAll(s).length; } catch (x) {} }
     const r0 = window.__rv ? window.__rv.raf : 0;
@@ -97,6 +115,7 @@ DEFS = r"""
     out.hook = window.__rv ? JSON.parse(JSON.stringify(window.__rv)) : {};
     out.scripts = [...document.scripts].map((s) => s.src).filter(Boolean).slice(0, 80);
     out.styles = [...document.querySelectorAll('link[rel~="stylesheet"]')].map((l) => l.href).slice(0, 40);
+    out.links = [...new Set([...document.querySelectorAll('a[href]')].map((a) => a.href))].slice(0, 300);
 
     const kf = [], media = new Set(), vars = {}, fontFaces = [];
     const rules = { transition: 0, animation: 0, timeline: 0, sticky: 0, snap: 0, smooth: 0, willChange: 0, backdrop: 0, clip: 0 };
@@ -193,6 +212,39 @@ DEFS = r"""
     }
     res.sort((a, b) => a.first - b.first);
     return JSON.stringify({ tracked: tracked.length, reveals: res.slice(0, 300) });
+  };
+  let hov = [];
+  const HK = ['opacity', 'transform', 'scale', 'translate', 'color', 'background', 'shadow', 'filter', 'border', 'outline', 'textDecoration', 'width', 'height'];
+  const HS = (e) => {
+    const c = getComputedStyle(e);
+    return { opacity: c.opacity, transform: c.transform, scale: c.scale, translate: c.translate, color: c.color, background: c.backgroundColor, shadow: c.boxShadow, filter: c.filter, border: c.borderTopColor, outline: c.outlineStyle + ' ' + c.outlineColor, textDecoration: c.textDecorationLine, width: c.width, height: c.height };
+  };
+  window.__rvHoverTargets = async () => {
+    window.scrollTo(0, 0); await sleep(300);
+    hov = [];
+    const seen = new Set();
+    const cand = document.querySelectorAll('a[href], button, [role="button"], [role="tab"], summary, input[type="submit"], [class*="card"], [class*="btn"], [class*="button"], [class*="item"], img');
+    for (const e of cand) {
+      if (hov.length >= 20) break;
+      const r = e.getBoundingClientRect();
+      if (r.width < 20 || r.height < 12 || r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) continue;
+      const cs = getComputedStyle(e);
+      if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+      const s = sel(e);
+      if (seen.has(s)) continue;
+      const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !(e === hit || e.contains(hit))) continue;
+      seen.add(s);
+      hov.push({ e, s, x, y, b: null });
+    }
+    return JSON.stringify(hov.map((h, i) => ({ i, s: h.s, x: h.x, y: h.y })));
+  };
+  window.__rvHoverBefore = (i) => { hov[i].b = HS(hov[i].e); return 'ok'; };
+  window.__rvHoverAfter = (i) => {
+    const h = hov[i], a = HS(h.e), c = getComputedStyle(h.e), changed = {};
+    for (const k of HK) { if (a[k] !== h.b[k]) changed[k] = [String(h.b[k]).slice(0, 80), String(a[k]).slice(0, 80)]; }
+    return JSON.stringify({ sel: h.s, changed, transition: c.transitionProperty + ' ' + c.transitionDuration + ' ' + c.transitionTimingFunction });
   };
   return 'ok';
 })()
@@ -300,7 +352,7 @@ def _shot(cdp: _Cdp) -> bytes:
     return base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
 
 
-def capture(url: str, allow_local: bool = False, settle: float = 1.5) -> tuple[Report, dict[str, bytes]]:
+def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tuple[Report, dict[str, bytes], list[str]]:
     website.check_url(url, allow_local)
     exe = find_browser()
     if not exe:
@@ -348,14 +400,116 @@ def capture(url: str, allow_local: bool = False, settle: float = 1.5) -> tuple[R
             if i in marks:
                 shots[f"{i + 1:02d}-y{y}.png"] = _shot(cdp)
         final = json.loads(cdp.js("window.__rvFinal()"))
+        hovers: list[dict] = []
+        try:
+            targets = json.loads(cdp.js("window.__rvHoverTargets()"))
+            for t in targets:
+                cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
+                time.sleep(0.25)
+                cdp.js(f"window.__rvHoverBefore({t['i']})")
+                cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=t["x"], y=t["y"])
+                time.sleep(0.45)
+                hovers.append(json.loads(cdp.js(f"window.__rvHoverAfter({t['i']})")))
+        except (RuntimeError, TimeoutError, ValueError):
+            pass
     finally:
         if cdp is not None:
             cdp.close()
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
         shutil.rmtree(profile, ignore_errors=True)
-    report = build_report(url, prep, steps, final, sorted(shots))
+    report = build_report(url, prep, steps, final, sorted(shots), hovers)
     report.workdir = WORKSPACE / report.report_id
+    return report, shots, list(prep.get("links") or [])
+
+
+def capture(url: str, allow_local: bool = False, settle: float = 1.5) -> tuple[Report, dict[str, bytes]]:
+    report, shots, _ = capture_full(url, allow_local, settle)
     return report, shots
+
+
+def _site(url: str) -> str:
+    return (urllib.parse.urlsplit(url).hostname or "").lower().removeprefix("www.")
+
+
+def _norm(url: str) -> str:
+    s = urllib.parse.urlsplit(url)
+    return urllib.parse.urlunsplit((s.scheme, s.netloc.lower(), s.path or "/", s.query, ""))
+
+
+def _crawlable(link: str, base: str) -> str:
+    """Return the normalized link if it is a same-site page worth visiting, else ''."""
+    s = urllib.parse.urlsplit(link)
+    if s.scheme not in ("http", "https") or s.query or _site(link) != _site(base) or s.path.lower().endswith(SKIP_EXT):
+        return ""
+    return _norm(link)
+
+
+def _robots(url: str):
+    p = urllib.parse.urlsplit(url)
+    rp = urllib.robotparser.RobotFileParser()
+    try:
+        req = urllib.request.Request(f"{p.scheme}://{p.netloc}/robots.txt", headers={"User-Agent": website.USER_AGENT})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            rp.parse(r.read(500_000).decode("utf-8", "replace").splitlines())
+        return rp
+    except Exception:
+        return None
+
+
+def _write_index(start: str, pages, skipped, failed) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", _site(start) or "site")
+    folder = WORKSPACE / f"{safe}-crawl"
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = [f"# Crawl UI {safe}", f"Mulai dari: {start}", f"Halaman terbaca: {len(pages)}", ""]
+    for report, where in pages:
+        lines += [f"## {report.report_id}", f"Folder: {where}"]
+        lines += [f"- {s.name}: {s.headline}" for s in report.sections if s.headline]
+        lines.append("")
+    if skipped:
+        lines += ["Dilewati karena robots.txt:"] + [f"- {u}" for u in skipped] + [""]
+    if failed:
+        lines += ["Gagal dibuka:"] + [f"- {u}: {m}" for u, m in failed]
+    path = folder / "index.md"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None):
+    """Read up to max_pages pages of one site (same host, no query URLs, robots.txt respected).
+    The start URL is read even if robots.txt disallows it, because you gave it explicitly.
+    Returns (pages, skipped, failed, index_path)."""
+    from revengine.core.pipeline import save
+
+    limit = max(1, min(int(max_pages), MAX_PAGES))
+    robots = _robots(url) if limit > 1 else None
+    queue, seen = [url], {_norm(url)}
+    pages, skipped, failed = [], [], []
+    tries = 0
+    while queue and len(pages) < limit and tries < limit * 2:
+        cur = queue.pop(0)
+        if cur != url and robots is not None and not robots.can_fetch("*", cur):
+            skipped.append(cur)
+            continue
+        tries += 1
+        if progress:
+            progress(len(pages) + 1, limit, cur)
+        try:
+            report, shots, links = capture_full(cur, allow_local)
+        except (ValueError, RuntimeError, TimeoutError) as exc:
+            if cur == url:
+                raise
+            failed.append((cur, str(exc)))
+            continue
+        folder = save(report)
+        write_shots(folder, shots)
+        pages.append((report, folder))
+        for link in links:
+            n = _crawlable(link, url)
+            if n and n not in seen:
+                seen.add(n)
+                queue.append(n)
+    index = _write_index(url, pages, skipped, failed) if limit > 1 else None
+    return pages, skipped, failed, index
 
 
 def write_shots(folder: Path, shots: dict[str, bytes]) -> None:
@@ -369,7 +523,7 @@ def _short(text: str, n: int = 40) -> str:
     return text if len(text) <= n else text[: n - 3] + "..."
 
 
-def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_names=()) -> Report:
+def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_names=(), hovers=()) -> Report:
     parts = urllib.parse.urlsplit(url)
     name = re.sub(r"[^A-Za-z0-9._-]", "_", (parts.hostname or "site") + parts.path.rstrip("/"))[:75] + "-ui"
     g = prep.get
@@ -387,6 +541,9 @@ def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_name
         lines.append("Nama pustaka di URL skrip (DUGAAN dari nama berkas): " + ", ".join(libs))
     if markers:
         lines.append("Penanda di HTML: " + ", ".join(f"{k} x{v}" for k, v in markers.items()))
+        hints = sorted({HINTS[k] for k in markers if k in HINTS})
+        if hints:
+            lines.append("Dugaan teknik dari penanda HTML: " + ", ".join(hints))
     io_opts = hook.get("ioOpts") or []
     lines.append(f"IntersectionObserver dibuat {hook.get('io', 0)}x" + (f" (opsi: {'; '.join(io_opts[:3])})" if io_opts else ""))
     lines.append(f"Listener: scroll {hook.get('scroll', 0)}, wheel {hook.get('wheel', 0)}, mousemove {hook.get('mousemove', 0)}, pointermove {hook.get('pointermove', 0)}")
@@ -470,6 +627,22 @@ def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_name
             finding="turunan",
         )
     )
+
+    if hovers:
+        changed = [h for h in hovers if h.get("changed")]
+        hrows = []
+        for h in changed:
+            diff = "; ".join(f"{k} {_short(str(v[0]), 30)}→{_short(str(v[1]), 30)}" for k, v in h["changed"].items())
+            hrows.append(f"{h['sel']} | {diff} | transisi: {_short(h.get('transition', '-'), 60)}")
+        sections.append(
+            Section(
+                "Efek hover", headline=f"{len(changed)} dari {len(hovers)} elemen berubah saat hover",
+                summary=[f"Diuji {len(hovers)} elemen yang terlihat di layar awal; {len(changed)} berubah"] + hrows[:20] + ([] if hrows else ["Tidak ada perubahan gaya terlihat"]),
+                detail=hrows, source="kursor digerakkan ke tengah tiap elemen (tanpa klik), lalu gaya sebelum dan sesudah dibandingkan",
+                limit="maksimal 20 elemen yang terlihat di layar awal; efek dengan jeda lebih dari 0,45 detik atau yang dipicu klik tidak tertangkap",
+                finding="pengamatan",
+            )
+        )
 
     layout = g("layout") or {}
     design = [f"Judul: {g('title') or '(kosong)'}", f"Layar uji: {g('vw')}x{g('vh')}"]

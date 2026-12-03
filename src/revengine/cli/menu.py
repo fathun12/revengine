@@ -258,19 +258,25 @@ def _run_webui() -> None:
         return
     try:
         website.check_url(url, False)
+        raw = (questionary.text("Berapa halaman? (1 = hanya halaman ini, maksimal 20, sekitar 45 detik per halaman):", default="1").ask() or "1").strip()
+        count = int(raw) if raw.isdigit() else 1
         console.print(escape(webui.WARNING))
         console.print(escape(url))
         if not questionary.confirm("Lanjut?", default=False).ask():
             console.print("Dibatalkan.")
             return
-        with console.status("Membuka browser dan menggulir halaman... (sekitar 30 detik)"):
-            report, shots = webui.capture(url, False)
-            folder = save(report)
-            webui.write_shots(folder, shots)
+        with console.status(f"Membuka browser dan menggulir {count} halaman..."):
+            done, skipped, failed, index = webui.crawl(url, count, False)
     except Exception as exc:
         console.print(f"[red]Gagal:[/red] {escape(str(exc))}")
         return
-    _show_result(report, folder)
+    for report, folder in done:
+        _show_result(report, folder)
+    if index:
+        console.print(f"Ringkasan crawl: {escape(str(index))}")
+    if skipped or failed:
+        console.print(f"[yellow]Dilewati robots.txt: {len(skipped)}, gagal dibuka: {len(failed)}[/yellow]")
+    folder = done[0][1]
     if (folder / "prompt.txt").is_file() and _copy_to_clipboard(folder / "prompt.txt"):
         console.print("[green]Prompt Lanjutan sudah disalin. Tekan Ctrl+V di chat AI.[/green]")
 
