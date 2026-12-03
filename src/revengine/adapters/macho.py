@@ -55,7 +55,7 @@ def run(path: Path, report: Report) -> None:
     except (struct.error, ValueError) as exc:
         report.sections.append(_failed("Header", exc))
         return
-    multi = len(slices) > 1
+    multi = data[:4] in FAT_MAGIC
     for tag, offset, size in slices[:MAX_SLICES]:
         try:
             report.sections += _slice(data[offset : offset + size], tag if multi else "")
