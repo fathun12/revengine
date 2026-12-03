@@ -19,6 +19,11 @@ class Kind(Enum):
     PYC = "Python terkompilasi (.pyc)"
     ASAR = "Arsip aplikasi Electron (.asar)"
     RUNTIME_LOG = "Catatan runtime revengine (runtime.log)"
+    MACHO = "Program/library macOS (Mach-O)"
+    FIRMWARE = "Firmware atau image perangkat"
+    HAR = "Rekaman jaringan browser (HAR)"
+    PCAP = "Rekaman paket jaringan (PCAP)"
+    WEBSITE = "Website (dari URL)"
     ZIP = "Arsip ZIP biasa"
     SOURCE_DIR = "Folder proyek kode sumber"
     UNKNOWN = "Tidak dikenali"
@@ -34,7 +39,7 @@ def detect(path: str | Path) -> Kind:
     with path.open("rb") as f:
         head = f.read(HEAD_SIZE)
 
-    kind = _pe(head) or _elf(head)
+    kind = _pe(head) or _elf(head) or _macho(head) or _pcap(head) or _firmware(head) or _har(head)
     if kind:
         return kind
     if head.startswith(b"dex\n"):
@@ -64,6 +69,34 @@ def _elf(head: bytes) -> Kind | None:
     if head[:4] != b"\x7fELF" or len(head) < 18:
         return None
     return Kind.ELF
+
+
+MACHO_MAGIC = (b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe")
+FAT_MAGIC = (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf")
+PCAP_MAGIC = (b"\xd4\xc3\xb2\xa1", b"\xa1\xb2\xc3\xd4", b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d", b"\x0a\x0d\x0d\x0a")
+FIRMWARE_MAGIC = (b"\x27\x05\x19\x56", b"hsqs", b"sqsh", b"UBI#", b"ANDROID!")
+
+
+def _macho(head: bytes) -> Kind | None:
+    if head[:4] in MACHO_MAGIC:
+        return Kind.MACHO
+    # Java class files share the fat magic; there the next number is a version of 45 or more
+    if head[:4] in FAT_MAGIC and 0 < int.from_bytes(head[4:8], "big") < 30:
+        return Kind.MACHO
+    return None
+
+
+def _pcap(head: bytes) -> Kind | None:
+    return Kind.PCAP if head[:4] in PCAP_MAGIC else None
+
+
+def _firmware(head: bytes) -> Kind | None:
+    return Kind.FIRMWARE if head.startswith(FIRMWARE_MAGIC) else None
+
+
+def _har(head: bytes) -> Kind | None:
+    text = head.lstrip(b"\xef\xbb\xbf").lstrip()
+    return Kind.HAR if text[:1] == b"{" and b'"log"' in text[:200] else None
 
 
 def _zip(path: Path) -> Kind:
