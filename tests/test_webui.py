@@ -100,3 +100,10 @@ def test_mobile_section():
     sec = next(s for s in report.sections if s.name == "Tampilan mobile")
     text = "\n".join(sec.summary)
     assert "geser horizontal" in text and "header#top" in text and "h1 56px→32px" in text and "tinggi 48px→120px" in text and "Grid desktop" in text
+
+def test_mobile_type_all_rows():
+    desk = {"sections": [], "type": ["p | Inter | 18px | berat 400 | x2", "p | Inter | 14px | berat 400 | x1"], "comps": ["tombol | radius 8px | padding 8px 16px | x3"]}
+    mob = {"structure": {"sections": [], "type": ["p | Inter | 16px | berat 400 | x2", "p | Inter | 14px | berat 400 | x1"], "comps": ["tombol | radius 8px | padding 4px 8px | x3"]}, "meta": {"vw": 390, "sw": 390, "h": 3000}}
+    sec = webui._mobile_section(desk, mob)
+    text = "\n".join(sec.summary)
+    assert "p 18px/14px→16px/14px" in text and "hanya desktop: tombol | radius 8px | padding 8px 16px" in text and "hanya mobile: tombol | radius 8px | padding 4px 8px" in text

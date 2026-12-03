@@ -805,12 +805,12 @@ def _rows_by_name(rows: list[str]) -> dict[str, dict[str, str]]:
     return out
 
 
-def _type_sizes(rows: list[str]) -> dict[str, str]:
-    out: dict[str, str] = {}
+def _type_sizes(rows: list[str]) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
     for row in rows:
         p = [x.strip() for x in row.split(" | ")]
-        if len(p) > 2 and p[0] not in out:
-            out[p[0]] = p[2]
+        if len(p) > 2 and p[2] not in out.setdefault(p[0], []):
+            out[p[0]].append(p[2])
     return out
 
 
@@ -831,17 +831,24 @@ def _mobile_section(desk: dict, mob: dict) -> Section:
             diff.append(f"{name} | " + " | ".join(ch))
     diff += [f"{name} | hanya di mobile" for name in m if name not in d]
     ds, mz = _type_sizes(desk.get("type") or []), _type_sizes(ms.get("type") or [])
-    tdiff = [f"{t} {ds[t]}→{mz[t]}" for t in ds if t in mz and ds[t] != mz[t]]
+    tdiff = [f"{t} {'/'.join(ds[t])}→{'/'.join(mz[t])}" for t in ds if t in mz and ds[t] != mz[t]]
     if diff:
         lines += ["Beda section (desktop→mobile):"] + [f"  {r}" for r in diff[:12]]
     if tdiff:
         lines.append("Ukuran teks yang berubah: " + "; ".join(tdiff))
+    def _cs(rows: list[str]) -> set[str]:
+        return {re.sub(r" \| x\d+.*$", "", r) for r in rows if not r.startswith("fokus")}
+
+    dc, mc = _cs(desk.get("comps") or []), _cs(ms.get("comps") or [])
+    cdiff = [f"hanya desktop: {r}" for r in sorted(dc - mc)[:6]] + [f"hanya mobile: {r}" for r in sorted(mc - dc)[:6]]
+    if cdiff:
+        lines += ["Gaya komponen yang berbeda:"] + [f"  {r}" for r in cdiff]
     td, tm = desk.get("tokens") or {}, ms.get("tokens") or {}
     for key, label in (("grid", "Grid"), ("gap", "Gap"), ("maxw", "Lebar maksimal")):
         dv, mv = td.get(key) or [], tm.get(key) or []
         if dv != mv:
             lines.append(f"{label} desktop: {'; '.join(dv[:4]) or '-'} → mobile: {'; '.join(mv[:4]) or '-'}")
-    detail = diff + tdiff + [f"Mobile section | {r}" for r in ms.get("sections") or []]
+    detail = diff + tdiff + cdiff + [f"Mobile section | {r}" for r in ms.get("sections") or []]
     detail += [f"Mobile tipografi | {r}" for r in ms.get("type") or []] + [f"Mobile komponen | {r}" for r in ms.get("comps") or []]
     return Section(
         "Tampilan mobile", headline=f"{len(diff)} section berbeda, {len(tdiff)} ukuran teks berubah", summary=lines, detail=detail,
