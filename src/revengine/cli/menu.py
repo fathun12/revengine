@@ -284,14 +284,17 @@ def _run_webui() -> None:
 
 def _offer_markdown(done, index) -> None:
     """Copy or save the scraped Markdown (Firecrawl style) so an AI can rebuild the same UI from it."""
-    src = index.parent / "crawl.md" if index else None
+    src = index.parent / "crawl-ui.md" if index else None
     if src is None or not src.is_file():
+        src = done[0][1] / "ui.md"
+    if not src.is_file():
         src = done[0][1] / "page.md"
     if not src.is_file():
         return
-    what = "semua halaman crawl" if src.name == "crawl.md" else "halaman ini"
+    what = "semua halaman crawl" if src.name == "crawl-ui.md" else "halaman ini"
+    kind = "UI (elemen, layout, warna, animasi)" if "ui" in src.name else "isi halaman"
     choice = questionary.select(
-        f"Markdown hasil scrape ({what}), dipakai AI untuk membuat UI yang sama:",
+        f"Markdown {kind} hasil scrape ({what}), dipakai AI untuk membuat UI yang sama:",
         choices=[
             questionary.Choice("Salin Markdown ke clipboard", "copy"),
             questionary.Choice("Simpan salinan .md ke folder Downloads", "save"),

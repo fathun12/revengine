@@ -324,6 +324,18 @@ def test_crawl_writes_combined_markdown(monkeypatch, tmp_path):
     assert "# https://a.com/" in text and "# https://a.com/b" in text
 
 
+def test_ui_tree_js_and_markdown():
+    js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvUiTree" in v)
+    assert "transisi " in js and "latar-gambar" in js and "sejenis" in js
+    md = webui._ui_markdown(
+        "https://a.com/",
+        {"vars": {"--a": "#fff"}, "keyframes": [{"name": "fade", "frames": "0%{opacity:0}"}]},
+        "div.hero [0,0 100x50] display flex",
+        "div.hero [0,0 390x50]",
+    )
+    assert "--a: #fff" in md and "fade" in md and "Desktop 1366x768" in md and "Mobile 390x844" in md
+
+
 def test_mcp_markdown_tools(monkeypatch, tmp_path):
     from types import SimpleNamespace
 

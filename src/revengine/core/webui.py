@@ -295,6 +295,85 @@ DEFS = r"""
     }
     return JSON.stringify({ sel: h.s, changed, pseudo, transition: c.transitionProperty + ' ' + c.transitionDuration + ' ' + c.transitionTimingFunction });
   };
+  window.__rvUiTree = () => {
+    const NL = String.fromCharCode(10);
+    const SKIPT = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|LINK|META|HEAD|BR|SOURCE|TRACK)$/;
+    const LEAF = /^(SVG|CANVAS|VIDEO|IMG|IFRAME|INPUT|TEXTAREA|SELECT)$/;
+    const px = (v) => Math.round(parseFloat(v) || 0);
+    const short = (v, n) => String(v).slice(0, n);
+    const quad = (c, p) => { const a = ['Top', 'Right', 'Bottom', 'Left'].map((s) => px(c[p + s])); return a.every((v) => v === 0) ? '' : a.join(' '); };
+    const lines = [];
+    let count = 0;
+    const props = (e, c, pc) => {
+      const o = [], d = c.display;
+      if (d !== 'block' && d !== 'inline') o.push('display ' + d);
+      if (c.position !== 'static') o.push('position ' + c.position + (c.position !== 'relative' ? ' top ' + c.top + ' left ' + c.left + ' right ' + c.right + ' bottom ' + c.bottom : '') + (c.zIndex !== 'auto' ? ' z' + c.zIndex : ''));
+      if (d.indexOf('flex') >= 0) o.push('flex ' + c.flexDirection + (c.flexWrap !== 'nowrap' ? ' ' + c.flexWrap : '') + ' justify ' + c.justifyContent + ' align ' + c.alignItems);
+      if (d.indexOf('grid') >= 0) { const tr = (c.gridTemplateColumns === 'none' ? '' : c.gridTemplateColumns).split(' ').filter((t) => /^[0-9.]/.test(t)); o.push('grid ' + tr.length + ' kolom, trek pertama ' + (tr[0] || '-')); }
+      if ((d.indexOf('flex') >= 0 || d.indexOf('grid') >= 0) && (c.rowGap !== 'normal' || c.columnGap !== 'normal')) o.push('gap ' + c.rowGap + ' ' + c.columnGap);
+      const pd = quad(c, 'padding'); if (pd) o.push('padding ' + pd);
+      const mg = quad(c, 'margin'); if (mg) o.push('margin ' + mg);
+      if (c.maxWidth !== 'none') o.push('max-width ' + c.maxWidth);
+      if (c.overflowX !== 'visible' || c.overflowY !== 'visible') o.push('overflow ' + c.overflowX + '/' + c.overflowY);
+      if (c.backgroundColor !== 'rgba(0, 0, 0, 0)') o.push('latar ' + c.backgroundColor);
+      if (c.backgroundImage !== 'none') o.push('latar-gambar ' + (c.backgroundImage.indexOf('url') === 0 ? 'url' : short(c.backgroundImage, 90)) + ' size ' + c.backgroundSize + ' pos ' + c.backgroundPosition);
+      if (c.borderTopWidth !== '0px' || c.borderBottomWidth !== '0px' || c.borderLeftWidth !== '0px') o.push('border ' + c.borderTopWidth + ' ' + c.borderTopStyle + ' ' + c.borderTopColor + (c.borderBottomWidth !== c.borderTopWidth ? ' (bawah ' + c.borderBottomWidth + ')' : ''));
+      if (c.borderTopLeftRadius !== '0px') o.push('radius ' + c.borderTopLeftRadius);
+      if (c.boxShadow !== 'none') o.push('bayangan ' + short(c.boxShadow, 80));
+      if (c.opacity !== '1') o.push('opacity ' + c.opacity);
+      if (c.transform !== 'none') o.push('transform ' + short(c.transform, 70));
+      if (c.translate !== 'none') o.push('translate ' + c.translate);
+      if (c.scale !== 'none') o.push('scale ' + c.scale);
+      if (c.filter !== 'none') o.push('filter ' + short(c.filter, 60));
+      if (c.backdropFilter && c.backdropFilter !== 'none') o.push('backdrop ' + short(c.backdropFilter, 60));
+      if (c.clipPath !== 'none') o.push('clip-path ' + short(c.clipPath, 60));
+      if (c.mixBlendMode !== 'normal') o.push('blend ' + c.mixBlendMode);
+      if (c.objectFit && c.objectFit !== 'fill' && /^(IMG|VIDEO)$/.test(e.tagName.toUpperCase())) o.push('object-fit ' + c.objectFit);
+      if (c.cursor === 'pointer') o.push('cursor pointer');
+      if (c.willChange !== 'auto') o.push('will-change ' + c.willChange);
+      const hasText = [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
+      if (hasText) {
+        const f = [];
+        if (c.fontSize !== pc.fontSize) f.push(c.fontSize);
+        if (c.fontWeight !== pc.fontWeight) f.push('w' + c.fontWeight);
+        if (c.lineHeight !== pc.lineHeight) f.push('lh ' + c.lineHeight);
+        if (c.letterSpacing !== pc.letterSpacing) f.push('ls ' + c.letterSpacing);
+        if (c.fontFamily !== pc.fontFamily) f.push(c.fontFamily.split(',')[0].trim());
+        if (c.color !== pc.color) f.push('warna ' + c.color);
+        if (c.textAlign !== pc.textAlign) f.push('rata ' + c.textAlign);
+        if (c.textTransform !== 'none' && c.textTransform !== pc.textTransform) f.push(c.textTransform);
+        if (f.length) o.push('teks ' + f.join(' '));
+      }
+      if (c.transitionDuration.split(',').some((v) => parseFloat(v) > 0)) o.push('transisi ' + short(c.transitionProperty, 50) + ' ' + short(c.transitionDuration, 30) + ' ' + short(c.transitionTimingFunction, 50) + (c.transitionDelay.split(',').some((v) => parseFloat(v) > 0) ? ' tunda ' + c.transitionDelay : ''));
+      if (c.animationName !== 'none') o.push('animasi ' + c.animationName + ' ' + c.animationDuration + ' ' + c.animationTimingFunction + ' x' + c.animationIterationCount + (c.animationDelay !== '0s' ? ' tunda ' + c.animationDelay : '') + (c.animationTimeline && c.animationTimeline !== 'auto' ? ' timeline ' + c.animationTimeline : ''));
+      return o;
+    };
+    const walk = (e, depth, pc) => {
+      if (count >= 1500 || depth > 16) return;
+      const sigs = new Map(), skipped = new Map();
+      for (const k of e.children) {
+        if (SKIPT.test(k.tagName.toUpperCase())) continue;
+        const c = getComputedStyle(k);
+        if (c.display === 'none' || c.visibility === 'hidden') continue;
+        const r = k.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0 && c.position !== 'fixed') continue;
+        const p = props(k, c, pc).join(' | ');
+        const sg = sel(k) + '@@' + p;
+        const n = (sigs.get(sg) || 0) + 1;
+        sigs.set(sg, n);
+        if (n > 3) { skipped.set(sg, (skipped.get(sg) || 0) + 1); continue; }
+        count++;
+        const own = [...k.childNodes].filter((x) => x.nodeType === 3).map((x) => x.nodeValue.trim()).filter(Boolean).join(' ').slice(0, 40);
+        lines.push('  '.repeat(depth) + sel(k) + ' [' + Math.round(r.left) + ',' + Math.round(r.top + window.scrollY) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ']' + (p ? ' ' + p : '') + (own ? ' "' + own + '"' : ''));
+        if (!LEAF.test(k.tagName.toUpperCase())) walk(k, depth + 1, c);
+      }
+      for (const [sg, n] of skipped) lines.push('  '.repeat(depth) + '... +' + n + ' sejenis: ' + sg.split('@@')[0]);
+    };
+    const b = document.body, bc = getComputedStyle(b), br = b.getBoundingClientRect();
+    lines.push('body [' + Math.round(br.width) + 'x' + Math.round(br.height) + '] font ' + bc.fontFamily.split(',')[0].trim() + ' ' + bc.fontSize + ' w' + bc.fontWeight + ' lh ' + bc.lineHeight + ' warna ' + bc.color + ' latar ' + bc.backgroundColor);
+    walk(b, 1, bc);
+    return JSON.stringify({ tree: lines.join(NL), n: count, truncated: count >= 1500 });
+  };
   window.__rvMarkdown = () => {
     const NL = String.fromCharCode(10), BT = String.fromCharCode(96), NB = String.fromCharCode(160);
     const SKIPT = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|SVG|CANVAS|IFRAME|LINK|META|HEAD|OBJECT|EMBED)$/;
@@ -771,6 +850,10 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             structure = json.loads(cdp.js("window.__rvStructure()"))
         except (RuntimeError, TimeoutError, ValueError):
             structure = None
+        try:
+            ui_tree = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
+        except (RuntimeError, TimeoutError, ValueError):
+            ui_tree = ""
         landed = str(cdp.js("location.href") or url)
         vh, height = max(int(prep.get("vh") or 768), 1), int(prep.get("scrollHeight") or 0)
         max_y = max(height - vh, 0)
@@ -828,12 +911,16 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             cdp.js(DEFS)
             m_struct = json.loads(cdp.js("window.__rvStructure()"))
             meta = json.loads(cdp.js("JSON.stringify({vw: innerWidth, sw: document.documentElement.scrollWidth, h: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)})"))
+            try:
+                m_tree = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
+            except (RuntimeError, TimeoutError, ValueError):
+                m_tree = ""
             max_m = max(int(meta["h"]) - 844, 0)
             for n, y in enumerate(sorted({0, max_m // 2, max_m}), 1):
                 cdp.js(f"window.scrollTo(0,{y})")
                 time.sleep(0.5)
                 shots[f"m{n}-y{y}.png"] = _shot(cdp)
-            mobile = {"structure": m_struct, "meta": meta}
+            mobile = {"structure": m_struct, "meta": meta, "tree": m_tree}
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             mobile = None
     finally:
@@ -843,6 +930,7 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         shutil.rmtree(profile, ignore_errors=True)
     report = build_report(url, prep, steps, final, sorted(shots), hovers, structure=structure, mobile=mobile)
     report.markdown = markdown_text
+    report.ui_md = _ui_markdown(url, prep, ui_tree, (mobile or {}).get("tree", ""))
     if landed.rstrip("/") != url.rstrip("/"):
         report.source_url = f"{url} (dialihkan ke {landed})"
     report.workdir = WORKSPACE / report.report_id
@@ -1072,11 +1160,33 @@ def _write_index(start: str, pages, skipped, failed, rejected=None, sitemap_coun
     return path
 
 
-def _write_crawl_md(folder: Path, pages) -> Path | None:
-    parts = [p for p in (getattr(r, "markdown", "") for r, _ in pages) if p]
+def _ui_markdown(url: str, prep: dict, tree: str, mobile_tree: str = "") -> str:
+    out = [
+        f"# UI {url}",
+        "",
+        "Pohon elemen atas ke bawah. Format: selector [x,y lebarxtinggi] properti yang bukan nilai bawaan. "
+        "Nilai diambil saat halaman baru dimuat (sebelum digulir): elemen dengan opacity/transform awal dan transisi adalah calon reveal. "
+        "Reveal yang terukur saat gulir dan hasil hover ada di report.md (bagian 'Reveal saat scroll' dan 'Efek hover').",
+        "",
+    ]
+    vars_ = prep.get("vars") or {}
+    if vars_:
+        out += ["## Variabel CSS (:root)"] + [f"- {k}: {v}" for k, v in list(vars_.items())[:80]] + [""]
+    kf = prep.get("keyframes") or []
+    if kf:
+        out += ["## @keyframes"] + [f"- {k.get('name')}: {k.get('frames')}" for k in kf] + [""]
+    if tree:
+        out += ["## Desktop 1366x768", "```", tree, "```", ""]
+    if mobile_tree:
+        out += ["## Mobile 390x844", "```", mobile_tree, "```", ""]
+    return "\n".join(out)
+
+
+def _write_crawl_md(folder: Path, pages, attr: str = "markdown", name: str = "crawl.md") -> Path | None:
+    parts = [p for p in (getattr(r, attr, "") for r, _ in pages) if p]
     if not parts:
         return None
-    path = folder / "crawl.md"
+    path = folder / name
     path.write_text("\n\n<!-- ===== next page ===== -->\n\n".join(parts), encoding="utf-8")
     return path
 
@@ -1203,6 +1313,7 @@ def crawl(
     index = _write_index(url, pages, skipped, failed, rejected, sitemap_count) if limit > 1 else None
     if index:
         _write_crawl_md(index.parent, pages)
+        _write_crawl_md(index.parent, pages, "ui_md", "crawl-ui.md")
     return pages, skipped, failed, index
 
 

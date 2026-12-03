@@ -67,8 +67,10 @@ def main() -> None:
         for s in report.sections:
             print(f"- {s.name}: {s.headline or (s.summary[0] if s.summary else '')}")
         print(f"Hasil: {folder}")
+        if (folder / "ui.md").is_file():
+            print(f"UI Markdown: {folder / 'ui.md'}")
         if (folder / "page.md").is_file():
-            print(f"Markdown: {folder / 'page.md'}")
+            print(f"Markdown isi: {folder / 'page.md'}")
     if skipped:
         print(f"Dilewati robots.txt: {len(skipped)}")
     for u, m in failed:

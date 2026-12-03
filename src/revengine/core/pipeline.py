@@ -49,6 +49,8 @@ def save(report: Report) -> Path:
     (folder / "prompt.txt").write_text(prompt.render(md), encoding="utf-8")
     if getattr(report, "markdown", ""):
         (folder / "page.md").write_text(report.markdown, encoding="utf-8")
+    if getattr(report, "ui_md", ""):
+        (folder / "ui.md").write_text(report.ui_md, encoding="utf-8")
     copy_prompt = mirip.render(report)
     if copy_prompt:
         (folder / "prompt-mirip.txt").write_text(copy_prompt, encoding="utf-8")

@@ -43,6 +43,7 @@ class Report:
     scan_limit: int | None = None  # set by an analyzer: only this many bytes are worth scanning for strings
     source_url: str = ""  # set by the web UI reader: the page address that was read
     markdown: str = ""  # set by the web UI reader: the page content as Markdown (Firecrawl style)
+    ui_md: str = ""  # set by the web UI reader: element tree with layout, colors, transitions and animations
 
     @property
     def report_id(self) -> str:
