@@ -322,3 +322,25 @@ def test_crawl_writes_combined_markdown(monkeypatch, tmp_path):
     _, _, _, index = webui.crawl("https://a.com/", 2)
     text = (index.parent / "crawl.md").read_text(encoding="utf-8")
     assert "# https://a.com/" in text and "# https://a.com/b" in text
+
+
+def test_mcp_markdown_tools(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    import pytest
+
+    from revengine.mcp_server import server
+
+    folder = tmp_path / "r1"
+    folder.mkdir()
+    (folder / "page.md").write_text("x" * 50, encoding="utf-8")
+    monkeypatch.setattr(server, "_report_dir", lambda rid: folder)
+    assert server.get_markdown("r1", 0, 20).endswith("[next: start=20]")
+    assert server.get_markdown("r1", 40, 20) == "x" * 10
+    monkeypatch.setattr(server.webui, "capture", lambda url, local=False: (SimpleNamespace(markdown="# hi"), {}))
+    monkeypatch.setattr(server, "save", lambda report: folder)
+    monkeypatch.setattr(server.webui, "write_shots", lambda f, s: None)
+    out = server.scrape_markdown("https://a.com/", True)
+    assert "report_id: r1" in out and "# hi" in out
+    with pytest.raises(ValueError):
+        server.scrape_markdown("https://a.com/")

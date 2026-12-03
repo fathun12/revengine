@@ -322,6 +322,40 @@ def crawl_web_ui(
 
 
 @mcp.tool()
+def scrape_markdown(url: str, confirm_run_page: bool = False, max_chars: int = 40000) -> str:
+    """Scrape ONE page into Markdown (Firecrawl style: front matter, headings, text, links and images with absolute URLs and sizes) in a headless Edge/Chrome.
+
+    The page is also saved as a full UI report (use get_section with the report_id). If the Markdown is longer
+    than max_chars, continue with get_markdown. The page's own JavaScript runs and the page is scrolled
+    automatically (no clicks, no typing), so confirm_run_page must be true. Use only on sites you may analyze.
+    Local addresses are refused.
+    """
+    if not confirm_run_page:
+        raise ValueError("confirm_run_page must be true: the page's JavaScript will run in a headless browser")
+    report, shots = webui.capture(url.strip().strip('"'), False)
+    folder = save(report)
+    webui.write_shots(folder, shots)
+    md = report.markdown or ""
+    if not md:
+        raise ValueError("No Markdown could be read from the page")
+    head = f"report_id: {folder.name}\nmarkdown chars: {len(md)}\n\n"
+    tail = f"\n\n[truncated: continue with get_markdown(report_id, start={max_chars})]" if len(md) > max_chars else ""
+    return head + md[:max_chars] + tail
+
+
+@mcp.tool()
+def get_markdown(report_id: str, start: int = 0, max_chars: int = 40000) -> str:
+    """Read the saved Markdown (page.md) of a scraped page in chunks. Use start to continue where the previous chunk ended."""
+    path = _report_dir(report_id) / "page.md"
+    if not path.is_file():
+        raise ValueError(f"No Markdown saved for '{report_id}' (only pages scanned with the web UI reader have it)")
+    md = path.read_text(encoding="utf-8", errors="replace")
+    chunk = md[start : start + max_chars]
+    end = start + len(chunk)
+    return chunk + (f"\n\n[next: start={end}]" if end < len(md) else "")
+
+
+@mcp.tool()
 def doctor() -> str:
     """Check which analysis tools are installed (read-only). Reports what is missing and what it is needed for."""
     return "\n".join(
