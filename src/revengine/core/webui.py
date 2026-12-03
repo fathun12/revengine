@@ -745,12 +745,62 @@ def _norm(url: str) -> str:
     return urllib.parse.urlunsplit((s.scheme, s.netloc.lower(), s.path or "/", s.query, ""))
 
 
+REJECT_TEXT = {
+    "scheme": "bukan http/https (mailto, tel, dll.)",
+    "external": "beda situs",
+    "file": "berkas non-halaman (gambar, css, js, dll.)",
+    "query": "URL punya query (?...)",
+    "include": "path tidak cocok pola include",
+    "exclude": "path cocok pola exclude",
+    "depth": "melebihi kedalaman maksimal",
+    "moved": "dialihkan ke situs lain",
+}
+
+
+def _reject(link: str, base: str) -> str:
+    """Why a link is not worth visiting ('' = visit it)."""
+    s = urllib.parse.urlsplit(link)
+    if s.scheme not in ("http", "https"):
+        return "scheme"
+    if _site(link) != _site(base):
+        return "external"
+    if s.path.lower().endswith(SKIP_EXT):
+        return "file"
+    if s.query:
+        return "query"
+    return ""
+
+
 def _crawlable(link: str, base: str) -> str:
     """Return the normalized link if it is a same-site page worth visiting, else ''."""
-    s = urllib.parse.urlsplit(link)
-    if s.scheme not in ("http", "https") or s.query or _site(link) != _site(base) or s.path.lower().endswith(SKIP_EXT):
-        return ""
-    return _norm(link)
+    return "" if _reject(link, base) else _norm(link)
+
+
+def _compile(patterns) -> list:
+    out = []
+    for p in patterns or ():
+        try:
+            out.append(re.compile(p))
+        except re.error as err:
+            raise ValueError(f"Pola regex tidak valid '{p}': {err}") from None
+    return out
+
+
+def _path_reject(url: str, includes: list, excludes: list) -> str:
+    path = urllib.parse.urlsplit(url).path or "/"
+    if any(r.search(path) for r in excludes):
+        return "exclude"
+    if includes and not any(r.search(path) for r in includes):
+        return "include"
+    return ""
+
+
+def _delay(robots) -> float:
+    try:
+        d = robots.crawl_delay("*") if robots is not None else None
+        return min(float(d), 10.0) if d else 0.0
+    except Exception:
+        return 0.0
 
 
 def _robots(url: str):
@@ -765,7 +815,7 @@ def _robots(url: str):
         return None
 
 
-def _write_index(start: str, pages, skipped, failed) -> Path:
+def _write_index(start: str, pages, skipped, failed, rejected=None) -> Path:
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", _site(start) or "site")
     folder = WORKSPACE / f"{safe}-crawl"
     folder.mkdir(parents=True, exist_ok=True)
@@ -778,6 +828,14 @@ def _write_index(start: str, pages, skipped, failed) -> Path:
         lines += ["Dilewati karena robots.txt:"] + [f"- {u}" for u in skipped] + [""]
     if failed:
         lines += ["Gagal dibuka:"] + [f"- {u}: {m}" for u, m in failed]
+    if rejected:
+        by: dict[str, list[str]] = {}
+        for u, r in rejected.items():
+            by.setdefault(r, []).append(u)
+        lines += ["", "Link tidak dikunjungi (alasan: jumlah, contoh maks 5):"]
+        for r, us in sorted(by.items(), key=lambda kv: -len(kv[1])):
+            lines.append(f"- {REJECT_TEXT.get(r, r)}: {len(us)}")
+            lines += [f"  - {u}" for u in us[:5]]
     path = folder / "index.md"
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
@@ -788,25 +846,32 @@ def _landed(report: Report, requested: str) -> str:
     return _norm(m.group(1) if m else requested)
 
 
-def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None):
+def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None, includes=(), excludes=(), max_depth=None):
     """Read up to max_pages pages of one site (same host, no query URLs, robots.txt respected).
+    includes/excludes: regex lists tested on the path of discovered links; max_depth: link hops from the start page.
     The start URL is read even if robots.txt disallows it, because you gave it explicitly.
     Returns (pages, skipped, failed, index_path)."""
     from revengine.core.pipeline import save
 
+    inc_re, exc_re = _compile(includes), _compile(excludes)
     limit = max(1, min(int(max_pages), MAX_PAGES))
     robots = _robots(url) if limit > 1 else None
-    queue, seen = [url], {_norm(url)}
+    delay = _delay(robots)
+    base = url
+    queue, seen = [(url, 0)], {_norm(url)}
     pages, skipped, failed = [], [], []
+    rejected: dict[str, str] = {}
     done: set[str] = set()
     tries = 0
     while queue and len(pages) < limit and tries < limit * 2:
-        cur = queue.pop(0)
+        cur, depth = queue.pop(0)
         if cur != url and robots is not None and not robots.can_fetch("*", cur):
             skipped.append(cur)
             continue
         if _norm(cur) in done:
             continue
+        if tries and delay:
+            time.sleep(delay)
         tries += 1
         if progress:
             progress(len(pages) + 1, limit, cur)
@@ -818,6 +883,13 @@ def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None
             failed.append((cur, str(exc)))
             continue
         landed = _landed(report, cur)
+        if _site(landed) != _site(base):
+            if cur != url:
+                rejected[cur] = "moved"
+                continue
+            base = landed
+            robots = _robots(landed) if limit > 1 else None
+            delay = _delay(robots)
         if landed in done:
             continue
         done.update({landed, _norm(cur)})
@@ -825,11 +897,20 @@ def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None
         write_shots(folder, shots)
         pages.append((report, folder))
         for link in links:
-            n = _crawlable(link, url)
-            if n and n not in seen:
-                seen.add(n)
-                queue.append(n)
-    index = _write_index(url, pages, skipped, failed) if limit > 1 else None
+            why = _reject(link, base)
+            if why:
+                rejected.setdefault(link, why)
+                continue
+            n = _norm(link)
+            if n in seen:
+                continue
+            why = "depth" if max_depth is not None and depth + 1 > max_depth else _path_reject(n, inc_re, exc_re)
+            if why:
+                rejected.setdefault(n, why)
+                continue
+            seen.add(n)
+            queue.append((n, depth + 1))
+    index = _write_index(url, pages, skipped, failed, rejected) if limit > 1 else None
     return pages, skipped, failed, index
 
 

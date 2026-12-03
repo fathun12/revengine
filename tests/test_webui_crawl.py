@@ -49,3 +49,69 @@ def test_url_hover_detail_and_detached():
     hover = next(s for s in report.sections if s.name == "Efek hover")
     assert any("tanpa perubahan" in d for d in hover.detail)
     assert "3 elemen dilepas" in "\n".join(next(s for s in report.sections if s.name == "Reveal saat scroll").summary)
+
+
+def _fake_crawl(monkeypatch, tmp_path, site):
+    from types import SimpleNamespace
+
+    from revengine.core import pipeline
+
+    visited = []
+    monkeypatch.setattr(webui, "WORKSPACE", tmp_path)
+    monkeypatch.setattr(webui, "_robots", lambda url: None)
+    monkeypatch.setattr(pipeline, "save", lambda report: tmp_path / report.report_id)
+
+    def fake(url, allow_local=False):
+        links, landed = site[url]
+        visited.append(url)
+        src = f"{url} (dialihkan ke {landed})" if landed else url
+        return SimpleNamespace(report_id=f"r{len(visited)}", sections=[], source_url=src), {}, links
+
+    monkeypatch.setattr(webui, "capture_full", fake)
+    return visited
+
+
+def test_crawl_filters_and_reasons(monkeypatch, tmp_path):
+    site = {
+        "https://a.com/": (
+            ["https://a.com/work", "https://a.com/blog/x", "https://a.com/work/deep", "https://b.com/", "mailto:x@a.com", "https://a.com/s?q=1"],
+            None,
+        ),
+        "https://a.com/work": ([], None),
+    }
+    visited = _fake_crawl(monkeypatch, tmp_path, site)
+    _, _, _, index = webui.crawl("https://a.com/", 5, includes=["^/work"], excludes=["deep"], max_depth=1)
+    text = index.read_text(encoding="utf-8")
+    assert visited == ["https://a.com/", "https://a.com/work"]
+    for reason in ("beda situs", "bukan http/https", "URL punya query", "path cocok pola exclude", "path tidak cocok pola include"):
+        assert reason in text
+
+
+def test_crawl_max_depth(monkeypatch, tmp_path):
+    site = {
+        "https://a.com/": (["https://a.com/p1"], None),
+        "https://a.com/p1": (["https://a.com/p2"], None),
+        "https://a.com/p2": ([], None),
+    }
+    visited = _fake_crawl(monkeypatch, tmp_path, site)
+    _, _, _, index = webui.crawl("https://a.com/", 5, max_depth=1)
+    assert visited == ["https://a.com/", "https://a.com/p1"]
+    assert "melebihi kedalaman maksimal" in index.read_text(encoding="utf-8")
+
+
+def test_crawl_redirect_to_other_host(monkeypatch, tmp_path):
+    site = {
+        "https://a.com/": (["https://a.com/go"], None),
+        "https://a.com/go": ([], "https://evil.com/x"),
+    }
+    _fake_crawl(monkeypatch, tmp_path, site)
+    pages, _, _, index = webui.crawl("https://a.com/", 5)
+    assert len(pages) == 1
+    assert "dialihkan ke situs lain" in index.read_text(encoding="utf-8")
+
+
+def test_crawl_invalid_regex():
+    import pytest
+
+    with pytest.raises(ValueError):
+        webui.crawl("https://a.com/", 2, includes=["("])
