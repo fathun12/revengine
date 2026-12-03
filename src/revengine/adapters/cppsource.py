@@ -75,10 +75,14 @@ def _functions(proj: cppmap.Project, defs: dict, callers: dict) -> Section | Non
         summary.append("Paling sering dipanggil:")
         summary += [f"  {n}: dari {len(who)} fungsi ({defs[n][0].file}:{defs[n][0].line})" for n, who in ranked]
     uncalled = [f for f in by_size if f.short not in callers]
+    app = [f for f in uncalled if f.short != "main" and not cppmap.is_test(f.file)]
+    mains = [f for f in funcs if f.short in ("main", "WinMain", "wWinMain", "DllMain") and not cppmap.is_test(f.file)]
+    if mains:
+        summary.append("Titik masuk program (bukan tes): " + ", ".join(f"{f.file}:{f.line}" for f in mains[:10]))
     summary.append(
-        f"Tidak dipanggil dari proyek: {len(uncalled)} fungsi (titik masuk, handler lewat tabel, atau kontrak yang dipanggil dari kode tamu). Terbesar:"
+        f"Tidak dipanggil dari proyek (bukan tes, bukan main): {len(app)} fungsi (handler lewat tabel, callback, atau kontrak yang dipanggil dari kode tamu). Terbesar:"
     )
-    summary += [f"  {f.name} ({f.lines} baris, {f.file}:{f.line})" for f in uncalled[:12]]
+    summary += [f"  {f.name} ({f.lines} baris, {f.file}:{f.line})" for f in app[:12]]
     fam = Counter(cppmap.family(f.name) for f in funcs)
     summary.append("Keluarga nama fungsi: " + ", ".join(f"{k} x{v}" for k, v in fam.most_common(20)))
     return Section(
@@ -88,7 +92,7 @@ def _functions(proj: cppmap.Project, defs: dict, callers: dict) -> Section | Non
     )
 
 
-def _api(proj: cppmap.Project) -> Section | None:
+def _api(proj: cppmap.Project, defs: dict) -> Section | None:
     defined: dict[str, cppmap.Func] = {}
     texts: dict[str, list[str]] = {}
     for sf in proj.files.values():
@@ -108,14 +112,26 @@ def _api(proj: cppmap.Project) -> Section | None:
     ]
     if only_text:
         summary.append("Hanya di teks (kemungkinan tabel impor atau dibuat lewat makro), contoh: " + ", ".join(only_text[:15]))
-    detail = []
+    regs = cppmap.registrations(proj, defs)
+    linked = [r for r in regs if r.handler is not None]
+    summary.append(f"Registrasi nama API ke fungsi (dugaan: fungsi pertama setelah nama): {len(linked)} dari {len(regs)} kemunculan terhubung")
+    summary += [f"  {r.api} -> {r.handler.name} ({r.handler.file}:{r.handler.line})" for r in linked[:15]]
+    where_fam: dict[str, Counter] = {}
+    for n in names:
+        for p in ([defined[n].file] if n in defined else []) + texts.get(n, [])[:1]:
+            where_fam.setdefault(cppmap.family(n), Counter())[p] += 1
+    summary.append("Peta keluarga API ke berkas:")
+    for k, _ in fam.most_common(12):
+        summary.append(f"  {k}: " + ", ".join(f"{p} x{c}" for p, c in where_fam[k].most_common(2)))
+    detail = [f"registrasi {r.api} ({r.file}:{r.line}) -> {r.handler.name if r.handler else 'tidak terhubung'}" for r in regs]
     for n in names:
         where = f"definisi {defined[n].file}:{defined[n].line}" if n in defined else "tanpa definisi"
         mention = f"; teks di {', '.join(texts[n][:3])}" if n in texts else ""
         detail.append(f"{n}: {where}{mention}")
     return Section(
         "Cpp api", headline=f"{len(defined)} fungsi sce* terdefinisi, {len(only_text)} hanya sebagai teks", summary=summary,
-        detail=detail, source=SOURCE + "; nama sce* diambil dari fungsi dan dari teks berkutip", limit=LIMIT, finding="turunan",
+        detail=detail, source=SOURCE + "; nama sce* diambil dari fungsi dan dari teks berkutip",
+        limit=LIMIT + "; pasangan nama API dan fungsi hanya dugaan dari urutan tulisan", finding="dugaan",
     )
 
 
@@ -165,7 +181,7 @@ def run(path: Path, report: Report) -> None:
         defs, callers = cppmap.graph(proj)
         links, system, missing = cppmap.include_links(proj)
         fanin = Counter(t for ts in links.values() for t in ts)
-        found = [_overview(proj), _modules(proj, fanin), _functions(proj, defs, callers), _api(proj), _includes(links, system, missing), _build(proj)]
+        found = [_overview(proj), _modules(proj, fanin), _functions(proj, defs, callers), _api(proj, defs), _includes(links, system, missing), _build(proj)]
     except (OSError, ValueError) as exc:
         report.sections.append(Section("Cpp ringkasan", summary=[f"Gagal membaca: {exc}"], source=SOURCE, limit=LIMIT, finding="tidak diketahui"))
         return

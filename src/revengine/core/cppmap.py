@@ -37,6 +37,9 @@ _INIT = re.compile(r"\)\s*(?:(?:const|noexcept|override|final)\s*)*:(?!:)")
 _NAME_BEFORE = re.compile(r"(operator\s*(?:\(\s*\)|\[\s*\]|[^\s\w(]+)|~?[A-Za-z_]\w*(?:\s*::\s*~?[A-Za-z_]\w*)*)\s*$")
 _SCE = re.compile(r"^(sce[A-Z][a-z0-9]+)")
 _CMAKE = re.compile(r"(?im)^\s*(project|add_executable|add_library|find_package|add_subdirectory)\s*\(([^)]*)\)")
+_IDENT = re.compile(r"[A-Za-z_]\w*")
+_MACRO_LEAD = re.compile(r"^(?:[A-Z][A-Z0-9_]{2,}\s*\([^()]*\)\s*)+")
+MAX_REG = 5000
 
 
 def short(name: str) -> str:
@@ -68,6 +71,7 @@ class SourceFile:
     funcs: list[Func] = field(default_factory=list)
     types: list[str] = field(default_factory=list)
     apis: list[str] = field(default_factory=list)
+    reg: list[tuple[str, int, list[str]]] = field(default_factory=list)  # (API name, line, identifiers written after it)
 
 
 @dataclass
@@ -120,8 +124,26 @@ def _func_name(h: str) -> str:
     return ""
 
 
+def _reg_idents(rows: list[str], i: int, start: int, end: int) -> list[str]:
+    """Identifiers after an API name string: on its own line, else on the next line when the string opens a table row."""
+    row = rows[i]
+    ids = _IDENT.findall(row[end:])
+    if ids or row[end:].strip() not in ("", ","):
+        return ids
+    if row[:start].rstrip()[-1:] not in ("", "{", "("):
+        return ids
+    out: list[str] = []
+    for j in (i + 1, i + 2):
+        if j >= len(rows) or _API.search(rows[j]):
+            break
+        out = _IDENT.findall(rows[j][:200])
+        if out:
+            break
+    return out
+
+
 def _classify(head: str) -> tuple[str, str]:
-    h = " ".join(head.split())
+    h = _MACRO_LEAD.sub("", " ".join(head.split())).strip()
     if not h:
         return "block", ""
     if _NS.match(h):
@@ -137,6 +159,13 @@ def _classify(head: str) -> tuple[str, str]:
 
 def parse_file(rel: str, text: str) -> SourceFile:
     includes = [(d == '"', t.strip()) for d, t in _INCLUDE.findall(text)]
+    reg: list[tuple[str, int, list[str]]] = []
+    if "sce" in text:
+        rows = text.split("\n")
+        for i, row in enumerate(rows):
+            for m in _API.finditer(row):
+                if len(reg) < MAX_REG:
+                    reg.append((m.group(1), i + 1, _reg_idents(rows, i, m.start(), m.end())))
     clean = strip_code(text)
     newlines = [m.start() for m in re.finditer("\n", clean)]
 
@@ -179,7 +208,7 @@ def parse_file(rel: str, text: str) -> SourceFile:
                     funcs.append(Func(name, rel, line, line_at(m.start()) - line + 1, calls))
                 cur = None
                 start = m.end()
-    return SourceFile(rel, text.count("\n") + 1, includes, funcs, types, sorted(set(_API.findall(text)))[:3000])
+    return SourceFile(rel, text.count("\n") + 1, includes, funcs, types, sorted(set(_API.findall(text)))[:3000], reg)
 
 
 def load(root: Path) -> Project:
@@ -233,6 +262,33 @@ def graph(proj: Project) -> tuple[dict[str, list[Func]], dict[str, set[str]]]:
                 if c in defs and c != f.short:
                     callers.setdefault(c, set()).add(f.key)
     return defs, callers
+
+
+@dataclass
+class Reg:
+    api: str
+    file: str
+    line: int
+    handler: Func | None
+
+
+def is_test(rel: str) -> bool:
+    return any(p in ("tests", "test") for p in rel.split("/")[:-1])
+
+
+def registrations(proj: Project, defs: dict[str, list[Func]]) -> list[Reg]:
+    """API name strings paired with the first project function written right after them (a table row or a register call)."""
+    out: list[Reg] = []
+    for sf in proj.files.values():
+        for api, line, idents in sf.reg:
+            handler = None
+            if not is_test(sf.path):
+                for i in idents:
+                    if i != api and i in defs:
+                        handler = defs[i][0]
+                        break
+            out.append(Reg(api, sf.path, line, handler))
+    return out
 
 
 def _dir(rel: str) -> str:
@@ -346,8 +402,22 @@ def trace(proj: Project, term: str, depth: int = 3, limit: int = 25) -> str:
     defs, callers = graph(proj)
     t = term.lower()
     hits = [f for fs in defs.values() for f in fs if t in f.short.lower()]
+    regs = [r for r in registrations(proj, defs) if t in r.api.lower()]
+    direct = len(hits)
+    for r in regs:
+        if r.handler is not None and all(h is not r.handler for h in hits):
+            hits.append(r.handler)
     hits.sort(key=lambda f: (-len(callers.get(f.short, ())), f.file, f.line))
-    out = [f'Pencarian "{term}": {len(hits)} fungsi cocok di {len(proj.files)} berkas C/C++']
+    out = [f'Pencarian "{term}": {direct} fungsi cocok lewat nama, {len(hits) - direct} lagi lewat tabel nama API, di {len(proj.files)} berkas C/C++']
+    if regs:
+        linked = sum(1 for r in regs if r.handler is not None)
+        out.append(f"Nama API sebagai teks: {len(regs)} kemunculan, {linked} terhubung ke fungsi (dugaan: fungsi pertama yang ditulis tepat setelah nama)")
+        out += [
+            f"  {r.api} ({r.file}:{r.line}) -> " + (f"{r.handler.name} ({r.handler.file}:{r.handler.line})" if r.handler else "tidak terhubung")
+            for r in regs[:60]
+        ]
+        if len(regs) > 60:
+            out.append(f"  ... (+{len(regs) - 60} kemunculan lagi)")
     if not hits:
         files = [p for p in proj.files if t in p.lower()][:20]
         apis = sorted({a for sf in proj.files.values() for a in sf.apis if t in a.lower()})[:40]
