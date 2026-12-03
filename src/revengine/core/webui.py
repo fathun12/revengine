@@ -768,6 +768,9 @@ REJECT_TEXT = {
     "social": "media sosial atau layanan (github, instagram, discord, dll.)",
     "pathdepth": "melebihi kedalaman jalur (jumlah segmen path)",
     "scope": "di luar scope jalur awal (backward crawling)",
+    "robots": "diblokir robots.txt",
+    "section": "anchor (#) ke halaman yang sudah dikenal",
+    "parse": "URL tidak valid (tidak bisa dibaca)",
 }
 
 SOCIAL_HOSTS = ("facebook.com", "twitter.com", "linkedin.com", "instagram.com", "pinterest.com", "github.com", "calendly.com", "discord.gg", "discord.com")
@@ -794,7 +797,10 @@ def _in_scope(path: str, scope: tuple[str, str | None]) -> bool:
 
 def _reject(link: str, base: str, allow_query: bool = False, subdomains: bool = False) -> str:
     """Why a link is not worth visiting ('' = visit it)."""
-    s = urllib.parse.urlsplit(link)
+    try:
+        s = urllib.parse.urlsplit(link)
+    except ValueError:
+        return "parse"
     if s.scheme not in ("http", "https"):
         return "scheme"
     host, root = _site(link), _site(base)
@@ -1055,10 +1061,15 @@ def crawl(
                 continue
             n = norm(link)
             if key(n) in seen:
+                if urllib.parse.urlsplit(link).fragment and not urllib.parse.urlsplit(n).fragment:
+                    rejected.setdefault(link, "section")
                 continue
             why = "depth" if max_depth is not None and depth + 1 > max_depth else path_why(n)
             if why:
                 rejected.setdefault(n, why)
+                continue
+            if robots is not None and not robots.can_fetch("*", n):
+                rejected.setdefault(n, "robots")
                 continue
             seen.add(key(n))
             queue.append((n, depth + 1))

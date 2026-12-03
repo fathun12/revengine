@@ -263,3 +263,21 @@ def test_grid_columns_ignore_line_names():
     js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvStructure" in v)
     assert "ncol(cx.gridTemplateColumns)" in js and "ncol(c.gridTemplateColumns)" in js
     assert "gridTemplateColumns.split(' ').length" not in js
+
+
+def test_crawl_reasons_parse_section_robots(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    site = {
+        "https://a.com/": (["https://a.com/#contact", "https://a.com/private", "http://[bad", "https://a.com/ok"], None),
+        "https://a.com/ok": ([], None),
+    }
+    visited = _fake_crawl(monkeypatch, tmp_path, site)
+    robots = SimpleNamespace(can_fetch=lambda ua, u: "/private" not in u, crawl_delay=lambda ua: None, site_maps=lambda: [])
+    monkeypatch.setattr(webui, "_robots", lambda url: robots)
+    assert webui._reject("http://[bad", "https://a.com/") == "parse"
+    _, _, _, index = webui.crawl("https://a.com/", 5)
+    text = index.read_text(encoding="utf-8")
+    assert visited == ["https://a.com/", "https://a.com/ok"]
+    for reason in ("anchor (#)", "diblokir robots.txt", "URL tidak valid"):
+        assert reason in text
