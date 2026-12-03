@@ -2,7 +2,7 @@ import json
 import struct
 import zlib
 
-from revengine.adapters import electronfuse, rust
+from revengine.adapters import electronfuse, rust, tauri
 from revengine.core.detect import Kind
 from revengine.core.registry import plan_for
 from revengine.core.report import Report
@@ -66,6 +66,14 @@ def test_electron_bad_sentinel_is_silent(tmp_path):
     f.write_bytes(b"MZ" + bytes(1024 * 1024) + electronfuse.SENTINEL + bytes([1, 2]) + b"zz")
     r = _rep()
     electronfuse.run(f, r)
+    assert r.sections == []
+
+
+def test_tauri_ignores_datauri(tmp_path):
+    f = tmp_path / "app.exe"
+    f.write_bytes(b"MZ" + bytes(100) + b"kDataURIMemoryCache" + bytes(100))
+    r = _rep()
+    tauri.run(f, r)
     assert r.sections == []
 
 

@@ -7,6 +7,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import pefile
+
 from revengine.core.report import Report, Section
 
 NAME = "dotnet"
@@ -28,6 +30,14 @@ def available() -> bool:
 
 
 def run(path: Path, report: Report) -> None:
+    try:
+        probe = pefile.PE(str(path), fast_load=True)
+        clr = len(probe.OPTIONAL_HEADER.DATA_DIRECTORY) > 14 and probe.OPTIONAL_HEADER.DATA_DIRECTORY[14].VirtualAddress != 0
+        probe.close()
+    except Exception:
+        clr = True
+    if not clr:
+        return
     import dnfile
 
     try:

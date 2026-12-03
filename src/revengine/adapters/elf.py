@@ -26,6 +26,7 @@ SUSPICIOUS = {
 LOOKUP = {fn: cat for cat, fns in SUSPICIOUS.items() for fn in fns}
 
 HIGH_ENTROPY = 7.0
+HASH_SECTIONS = {".gnu.hash", ".hash"}  # hash tables look random without being packed
 MAX_SECTION_ROWS = 25
 SHT_NOBITS, SHT_DYNSYM = 8, 11
 SHF_WRITE, SHF_EXEC = 0x1, 0x4
@@ -130,7 +131,7 @@ def _sections(data: bytes, rows: list[tuple], names: list[str]) -> Section | Non
             f"{name:<16} entropi {entropy:.2f}, ukuran {size:,} byte, "
             f"izin {'X' if can_exec else '-'}{'W' if can_write else '-'}"
         )
-        if entropy >= HIGH_ENTROPY and size > 0:
+        if entropy >= HIGH_ENTROPY and size > 0 and name not in HASH_SECTIONS:
             high += 1
         if can_exec and can_write:
             writable_exec.append(name)

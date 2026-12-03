@@ -72,7 +72,7 @@ def _safe(out: Path, name: str) -> Path | None:
 
 def run(path: Path, report: Report) -> None:
     data = path.read_bytes()
-    if not re.search(rb"(?i)tauri", data):
+    if not re.search(rb"(?i)(?<![a-z])tauri", data):
         return
     pe = pefile.PE(data=data, fast_load=True)
     try:
