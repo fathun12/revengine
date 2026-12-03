@@ -115,3 +115,29 @@ def test_crawl_invalid_regex():
 
     with pytest.raises(ValueError):
         webui.crawl("https://a.com/", 2, includes=["("])
+
+
+def test_sitemap_urls_index_and_same_site(monkeypatch):
+    maps = {
+        "https://a.com/sitemap.xml": "<sitemapindex><sitemap><loc>https://a.com/s1.xml</loc></sitemap><sitemap><loc>https://evil.com/s2.xml</loc></sitemap></sitemapindex>",
+        "https://a.com/s1.xml": "<urlset><url><loc>https://a.com/x?a=1&amp;b=2</loc></url><url><loc>https://a.com/y</loc></url></urlset>",
+    }
+    fetched = []
+    monkeypatch.setattr(webui, "_get", lambda u: (fetched.append(u), maps[u])[1])
+    assert webui._sitemap_urls("https://a.com/", None) == ["https://a.com/x?a=1&b=2", "https://a.com/y"]
+    assert "https://evil.com/s2.xml" not in fetched
+
+
+def test_crawl_uses_sitemap_for_variety(monkeypatch, tmp_path):
+    site = {
+        "https://a.com/": (["https://a.com/zzz"], None),
+        "https://a.com/blog/a": ([], None),
+        "https://a.com/work/x": ([], None),
+    }
+    visited = _fake_crawl(monkeypatch, tmp_path, site)
+    monkeypatch.setattr(webui.website, "check_url", lambda url, local=False: None)
+    xml = "<urlset>" + "".join(f"<url><loc>https://a.com/{p}</loc></url>" for p in ("blog/a", "blog/b", "work/x")) + "</urlset>"
+    monkeypatch.setattr(webui, "_get", lambda u: xml)
+    _, _, _, index = webui.crawl("https://a.com/", 3, use_sitemap=True)
+    assert visited == ["https://a.com/", "https://a.com/blog/a", "https://a.com/work/x"]
+    assert "Sitemap: 3 URL ditemukan" in index.read_text(encoding="utf-8")

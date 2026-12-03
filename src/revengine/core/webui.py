@@ -17,6 +17,7 @@ import time
 import urllib.parse
 import urllib.request
 import urllib.robotparser
+from html import unescape as _unescape
 from pathlib import Path
 
 from revengine.core import website
@@ -803,6 +804,71 @@ def _delay(robots) -> float:
         return 0.0
 
 
+LOC_RE = re.compile(r"<loc>\s*(?:<!\[CDATA\[)?\s*(.*?)\s*(?:\]\]>)?\s*</loc>", re.S | re.I)
+SITEMAP_MAX_URLS = 2000
+SITEMAP_MAX_FILES = 8
+SITEMAP_CHILDREN = 3
+
+
+class _SameSite(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only inside the same site."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith(("http://", "https://")) or _site(newurl) != _site(req.full_url):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _get(url: str) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": website.USER_AGENT})
+    with urllib.request.build_opener(_SameSite).open(req, timeout=10) as r:
+        return r.read(2_000_000).decode("utf-8", "replace")
+
+
+def _same_http(link: str, start: str) -> bool:
+    return urllib.parse.urlsplit(link).scheme in ("http", "https") and _site(link) == _site(start)
+
+
+def _sitemap_urls(start: str, robots) -> list[str]:
+    """Page URLs listed in the site's sitemap(s): robots.txt Sitemap lines or /sitemap.xml; one index level; same site only."""
+    p = urllib.parse.urlsplit(start)
+    try:
+        listed = list(robots.site_maps() or []) if robots is not None else []
+    except Exception:
+        listed = []
+    todo = listed or [f"{p.scheme}://{p.netloc}/sitemap.xml"]
+    done_maps: set[str] = set()
+    urls: list[str] = []
+    while todo and len(done_maps) < SITEMAP_MAX_FILES and len(urls) < SITEMAP_MAX_URLS:
+        sm = todo.pop(0)
+        if sm in done_maps or sm.lower().endswith(".gz") or not _same_http(sm, start):
+            continue
+        done_maps.add(sm)
+        try:
+            text = _get(sm)
+        except Exception:
+            continue
+        locs = [_unescape(m) for m in LOC_RE.findall(text)]
+        if "<sitemapindex" in text.lower():
+            todo += locs[:SITEMAP_CHILDREN]
+        else:
+            urls += locs
+    return urls[:SITEMAP_MAX_URLS]
+
+
+def _diverse(urls: list[str], k: int) -> list[str]:
+    """Pick up to k URLs round-robin across the first path segment, so the sample covers different page types."""
+    groups: dict[str, list[str]] = {}
+    for u in urls:
+        groups.setdefault(urllib.parse.urlsplit(u).path.strip("/").split("/", 1)[0], []).append(u)
+    out: list[str] = []
+    while len(out) < k and any(groups.values()):
+        for g in groups.values():
+            if g and len(out) < k:
+                out.append(g.pop(0))
+    return out
+
+
 def _robots(url: str):
     p = urllib.parse.urlsplit(url)
     rp = urllib.robotparser.RobotFileParser()
@@ -815,11 +881,14 @@ def _robots(url: str):
         return None
 
 
-def _write_index(start: str, pages, skipped, failed, rejected=None) -> Path:
+def _write_index(start: str, pages, skipped, failed, rejected=None, sitemap_count=None) -> Path:
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", _site(start) or "site")
     folder = WORKSPACE / f"{safe}-crawl"
     folder.mkdir(parents=True, exist_ok=True)
-    lines = [f"# Crawl UI {safe}", f"Mulai dari: {start}", f"Halaman terbaca: {len(pages)}", ""]
+    lines = [f"# Crawl UI {safe}", f"Mulai dari: {start}", f"Halaman terbaca: {len(pages)}"]
+    if sitemap_count is not None:
+        lines.append(f"Sitemap: {sitemap_count} URL ditemukan")
+    lines.append("")
     for report, where in pages:
         lines += [f"## {report.report_id}", f"Folder: {where}"]
         lines += [f"- {s.name}: {s.headline}" for s in report.sections if s.headline]
@@ -846,9 +915,10 @@ def _landed(report: Report, requested: str) -> str:
     return _norm(m.group(1) if m else requested)
 
 
-def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None, includes=(), excludes=(), max_depth=None):
+def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None, includes=(), excludes=(), max_depth=None, use_sitemap=False):
     """Read up to max_pages pages of one site (same host, no query URLs, robots.txt respected).
     includes/excludes: regex lists tested on the path of discovered links; max_depth: link hops from the start page.
+    use_sitemap: also queue varied pages listed in the site's sitemap (they count as one hop from the start page).
     The start URL is read even if robots.txt disallows it, because you gave it explicitly.
     Returns (pages, skipped, failed, index_path)."""
     from revengine.core.pipeline import save
@@ -858,6 +928,13 @@ def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None
     robots = _robots(url) if limit > 1 else None
     delay = _delay(robots)
     base = url
+    extra, sitemap_count = [], None
+    if use_sitemap and limit > 1:
+        website.check_url(url, allow_local)
+        raw = _sitemap_urls(url, robots)
+        sitemap_count = len(raw)
+        ok = [u for u in raw if not _reject(u, url) and not _path_reject(_norm(u), inc_re, exc_re)]
+        extra = _diverse(ok, limit)
     queue, seen = [(url, 0)], {_norm(url)}
     pages, skipped, failed = [], [], []
     rejected: dict[str, str] = {}
@@ -896,6 +973,9 @@ def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None
         folder = save(report)
         write_shots(folder, shots)
         pages.append((report, folder))
+        if extra:
+            links = list(extra) + list(links)
+            extra = []
         for link in links:
             why = _reject(link, base)
             if why:
@@ -910,7 +990,7 @@ def crawl(url: str, max_pages: int = 1, allow_local: bool = False, progress=None
                 continue
             seen.add(n)
             queue.append((n, depth + 1))
-    index = _write_index(url, pages, skipped, failed, rejected) if limit > 1 else None
+    index = _write_index(url, pages, skipped, failed, rejected, sitemap_count) if limit > 1 else None
     return pages, skipped, failed, index
 
 

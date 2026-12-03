@@ -1,9 +1,13 @@
 """Read a web page's UI and motion (animations, transitions, scroll reveals) in a headless browser.
 
 Usage:
-  python -m revengine.cli.webui_cli <url> [--ya] [--lokal] [--halaman=N]
+  python -m revengine.cli.webui_cli <url> [--ya] [--lokal] [--halaman=N] [--sitemap] [--depth=N] [--include=REGEX] [--exclude=REGEX]
     --ya         skip the confirmation question
     --halaman=N  read up to N pages of the same site (default 1, maximum 20)
+    --sitemap    also pick varied pages from the site's sitemap.xml
+    --depth=N    follow links at most N hops from the start page
+    --include=R  only visit pages whose path matches regex R (repeatable)
+    --exclude=R  skip pages whose path matches regex R (repeatable)
     --lokal  allow localhost or private addresses
 """
 
@@ -23,13 +27,18 @@ def main() -> None:
         return
     url, local = urls[0].strip('"'), "--lokal" in args
     pages = next((int(a.split("=", 1)[1]) for a in args if a.startswith("--halaman=") and a.split("=", 1)[1].isdigit()), 1)
+    depth = next((int(a.split("=", 1)[1]) for a in args if a.startswith("--depth=") and a.split("=", 1)[1].isdigit()), None)
+    includes = [a.split("=", 1)[1] for a in args if a.startswith("--include=")]
+    excludes = [a.split("=", 1)[1] for a in args if a.startswith("--exclude=")]
     print(webui.WARNING)
     print(f"URL: {url}")
     if "--ya" not in args and input("Ketik 'ya' untuk lanjut: ").strip().lower() != "ya":
         print("Dibatalkan.")
         return
     try:
-        done, skipped, failed, index = webui.crawl(url, pages, local, lambda i, n, u: print(f"[{i}/{n}] {u}"))
+        done, skipped, failed, index = webui.crawl(
+            url, pages, local, lambda i, n, u: print(f"[{i}/{n}] {u}"), includes=includes, excludes=excludes, max_depth=depth, use_sitemap="--sitemap" in args
+        )
     except (ValueError, RuntimeError, TimeoutError) as exc:
         print(f"Gagal: {exc}")
         return
