@@ -33,7 +33,7 @@ KITS = {
         "Aurie",
         "tools/plugin-build/RevengineGM.dll",
         "mods/aurie/RevengineGM.dll",
-        "Plugin GameMaker belum dibangun",
+        r"Bangun dengan: MSBuild plugins\RevengineGM\RevengineGM.vcxproj /p:Configuration=Release /p:Platform=x64",
     ),
 }
 

@@ -10,7 +10,7 @@ from revengine.core import gmdata
 LOGGER_STATUS = {
     "Unity Mono": "ada: RevengineLogger (BepInEx 5). Versi 0.2.0 terbukti di Let's School, 0.3.0 belum diuji",
     "Unity IL2CPP": "belum ada: butuh BepInEx 6, belum diteliti",
-    "GameMaker": "dalam pembangunan: plugin C++ lewat Aurie dan YYToolkit",
+    "GameMaker": "ada: RevengineGM (Aurie + YYToolkit), baru dibangun, belum diuji di game",
     "Unreal Engine": "belum ada: belum diteliti",
     "Godot": "belum ada",
     "Electron": "belum ada: pakai analisis statis (app.asar)",

@@ -53,7 +53,7 @@ def cmd_target(folder: str, words: list[str]) -> None:
     if len(chosen) > PREVIEW:
         print(f"  ... {len(chosen) - PREVIEW} lagi ada di berkas")
     print(f"Disimpan: {out}")
-    print("Belum dipasang ke game. Plugin pencatat GameMaker belum dibangun.")
+    print(f'Belum dipasang ke game. Lanjutkan dengan: python -m revengine.cli.logger_cli pasang "{info.folder}"')
 
 
 def cmd_baca(folder: str) -> None:
