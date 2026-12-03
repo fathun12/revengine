@@ -301,7 +301,8 @@ DEFS = r"""
     }
     const secList = [...kidsOf(host), ...side].sort((a, b) => yOf(a) - yOf(b));
     const isFG = (cx) => cx.display.indexOf('grid') >= 0 || cx.display.indexOf('flex') >= 0;
-    const lay = (x) => { const cx = getComputedStyle(x); const g = cx.display.indexOf('grid') >= 0; return (g ? 'grid ' + cx.gridTemplateColumns.split(' ').length + ' kolom' : 'flex ' + cx.flexDirection) + ', ' + kidsOf(x).length + ' anak, gap ' + cx.rowGap + '/' + cx.columnGap + ', rata ' + cx.justifyContent + '/' + cx.alignItems + (cx.maxWidth !== 'none' ? ', lebar maks ' + cx.maxWidth : ''); };
+    const ncol = (s) => (s === 'none' ? 0 : s.replace(/\[[^\]]*\]/g, ' ').trim().split(/\s+/).filter(Boolean).length);
+    const lay = (x) => { const cx = getComputedStyle(x); const g = cx.display.indexOf('grid') >= 0; return (g ? 'grid ' + (ncol(cx.gridTemplateColumns) || 1) + ' kolom' : 'flex ' + cx.flexDirection) + ', ' + kidsOf(x).length + ' anak, gap ' + cx.rowGap + '/' + cx.columnGap + ', rata ' + cx.justifyContent + '/' + cx.alignItems + (cx.maxWidth !== 'none' ? ', lebar maks ' + cx.maxWidth : ''); };
     const cntIn = (e, s) => [...e.querySelectorAll(s)].slice(0, 500).filter(seeable).length;
     for (const e of secList.slice(0, 40)) {
       const r = e.getBoundingClientRect(), c = getComputedStyle(e), h = e.querySelector('h1,h2,h3');
@@ -361,7 +362,7 @@ DEFS = r"""
       const fg = c.display.indexOf('flex') >= 0 || c.display.indexOf('grid') >= 0;
       if (fg && c.columnGap !== 'normal' && c.columnGap !== '0px') bump(gp, c.columnGap);
       if (c.maxWidth !== 'none' && parseFloat(c.maxWidth) >= 480) bump(mw, c.maxWidth);
-      if (c.display.indexOf('grid') >= 0 && c.gridTemplateColumns !== 'none') bump(gr, c.gridTemplateColumns.split(' ').length + ' kolom, gap ' + c.rowGap + '/' + c.columnGap);
+      if (c.display.indexOf('grid') >= 0 && c.gridTemplateColumns !== 'none') bump(gr, ncol(c.gridTemplateColumns) + ' kolom, gap ' + c.rowGap + '/' + c.columnGap);
       if (c.paddingTop !== '0px') bump(pd, c.paddingTop);
     }
     out.tokens = { radius: top(rad, 8), shadow: top(sh, 5), gap: top(gp, 8), maxw: top(mw, 5), grid: top(gr, 6), padding: top(pd, 8) };

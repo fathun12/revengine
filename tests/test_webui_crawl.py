@@ -141,3 +141,9 @@ def test_crawl_uses_sitemap_for_variety(monkeypatch, tmp_path):
     _, _, _, index = webui.crawl("https://a.com/", 3, use_sitemap=True)
     assert visited == ["https://a.com/", "https://a.com/blog/a", "https://a.com/work/x"]
     assert "Sitemap: 3 URL ditemukan" in index.read_text(encoding="utf-8")
+
+
+def test_grid_columns_ignore_line_names():
+    assert "__rvStructure" in webui.HOOK
+    assert "ncol(cx.gridTemplateColumns)" in webui.HOOK and "ncol(c.gridTemplateColumns)" in webui.HOOK
+    assert "gridTemplateColumns.split(' ').length" not in webui.HOOK
