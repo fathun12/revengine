@@ -3,7 +3,7 @@
 Usage:
   python -m revengine.cli.webui_cli <url> [--ya] [--lokal] [--halaman=N] [--sitemap] [--depth=N] [--include=REGEX] [--exclude=REGEX] [--subdomain] [--query] [--hash] [--dedupe] [--pathdepth=N] [--scope]
     --ya         skip the confirmation question
-    --halaman=N  read up to N pages of the same site (default 1, maximum 20)
+    --halaman=N  read up to N pages of the same site (default 1, maximum 1000)
     --sitemap    also pick varied pages from the site's sitemap.xml
     --depth=N    follow links at most N hops from the start page
     --include=R  only visit pages whose path matches regex R (repeatable)

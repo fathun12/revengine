@@ -251,6 +251,14 @@ def test_structure_js_grid_details_and_no_link_cap():
     assert ".slice(0, 300)" not in defs.split("out.links")[1].split(";")[0]
 
 
+def test_crawl_allows_more_than_20_pages(monkeypatch, tmp_path):
+    site = {"https://a.com/": ([f"https://a.com/p{i}" for i in range(24)], None)}
+    site.update({f"https://a.com/p{i}": ([], None) for i in range(24)})
+    visited = _fake_crawl(monkeypatch, tmp_path, site)
+    webui.crawl("https://a.com/", 25)
+    assert len(visited) == 25
+
+
 def test_grid_columns_ignore_line_names():
     js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvStructure" in v)
     assert "ncol(cx.gridTemplateColumns)" in js and "ncol(c.gridTemplateColumns)" in js

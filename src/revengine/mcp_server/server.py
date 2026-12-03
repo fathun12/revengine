@@ -287,7 +287,7 @@ def crawl_web_ui(
     max_path_depth: int | None = None,
     scope_path: bool = False,
 ) -> str:
-    """Read the UI and motion of several pages of ONE site (same host, max 20 pages, robots.txt respected) in a headless Edge/Chrome.
+    """Read the UI and motion of several pages of ONE site (same host, max 1000 pages, robots.txt respected) in a headless Edge/Chrome.
 
     Each page is saved as its own report (use get_section with its report_id). The answer starts with
     those ids, then the crawl index: pages read, pages skipped by robots.txt, and every link that was

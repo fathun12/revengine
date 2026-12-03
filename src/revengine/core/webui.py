@@ -34,7 +34,7 @@ WARNING = (
 CALL_TIMEOUT = 120
 LOAD_TIMEOUT = 30
 MAX_STEPS = 40
-MAX_PAGES = 20
+MAX_PAGES = 1000
 SKIP_EXT = (".pdf", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".zip", ".mp4", ".mp3", ".css", ".js", ".ico", ".xml", ".json", ".woff", ".woff2")
 HINTS = {
     "[data-projection-id]": "Framer Motion",
