@@ -117,7 +117,22 @@ DEFS = r"""
     out.hook = window.__rv ? JSON.parse(JSON.stringify(window.__rv)) : {};
     out.scripts = [...document.scripts].map((s) => s.src).filter(Boolean).slice(0, 80);
     out.styles = [...document.querySelectorAll('link[rel~="stylesheet"]')].map((l) => l.href).slice(0, 40);
-    out.links = [...new Set([...document.querySelectorAll('a[href]')].map((a) => a.href))];
+    {
+      const fixUrl = (h) => h.trim().replace(/^(https?:)[/](?![/])/i, '$1//');
+      const absUrl = (a) => { try { return new URL(fixUrl(a.getAttribute('href')), document.baseURI).href; } catch (x) { return ''; } };
+      const found = [...document.querySelectorAll('a[href], area[href]')].map(absUrl);
+      for (const f of document.querySelectorAll('iframe')) {
+        try {
+          let html = f.getAttribute('srcdoc') || '';
+          const src = f.getAttribute('src') || '';
+          const c = src.indexOf(',');
+          const head = src.slice(0, c).toLowerCase();
+          if (!html && c > 0 && head.startsWith('data:text/html')) html = head.endsWith(';base64') ? atob(src.slice(c + 1)) : decodeURIComponent(src.slice(c + 1));
+          if (html) found.push(...[...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('a[href], area[href]')].map(absUrl));
+        } catch (x) {}
+      }
+      out.links = [...new Set(found.filter(Boolean))];
+    }
 
     const kf = [], media = new Set(), vars = {}, fontFaces = [];
     const rules = { transition: 0, animation: 0, timeline: 0, sticky: 0, snap: 0, smooth: 0, willChange: 0, backdrop: 0, clip: 0 };

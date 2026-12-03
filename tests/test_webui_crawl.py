@@ -290,3 +290,9 @@ def test_sitemap_urls_skip_unparseable_child(monkeypatch):
     }
     monkeypatch.setattr(webui, "_get", lambda u: maps.get(u, ""))
     assert webui._sitemap_urls("https://a.com/", None) == ["https://a.com/y"]
+
+
+def test_link_extraction_js_covers_area_iframe_and_single_slash():
+    js = next(v for v in vars(webui).values() if isinstance(v, str) and "out.links" in v)
+    assert "area[href]" in js and "srcdoc" in js and "data:text/html" in js
+    assert "getAttribute('href')" in js
