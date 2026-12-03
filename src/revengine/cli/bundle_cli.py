@@ -3,6 +3,7 @@
 Usage:
   python -m revengine.cli.bundle_cli export <report id> [--detail]
   python -m revengine.cli.bundle_cli verify <bundle file>
+  python -m revengine.cli.bundle_cli import <bundle file> [--force]
 """
 
 from __future__ import annotations
@@ -21,6 +22,9 @@ def main() -> None:
             path = bundle.export_file(args[1], "--detail" in args[2:])
             print(f"saved: {path}")
             print("\n".join(bundle.check_file(path)))
+        elif len(args) in (2, 3) and args[0] == "import":
+            folder = bundle.import_file(Path(args[1].strip('"')), force="--force" in args[2:])
+            print(f"imported: {folder}")
         elif len(args) == 2 and args[0] == "verify":
             print("\n".join(bundle.check_file(Path(args[1].strip('"')))))
         else:

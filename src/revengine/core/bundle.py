@@ -85,6 +85,47 @@ def export_file(report_id: str, detail: bool = False, workspace: Path = WORKSPAC
     return out
 
 
+def import_file(path: Path, workspace: Path = WORKSPACE, force: bool = False) -> Path:
+    """Rebuild a saved report folder from a verified bundle (same files as a normal analysis)."""
+    from revengine.core.detect import Kind
+    from revengine.core.pipeline import save
+    from revengine.core.report import Report, Section
+
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Tidak bisa dibaca: {exc}") from exc
+    problems = verify(data)
+    if problems:
+        raise ValueError("Bundle ditolak: " + "; ".join(problems))
+    try:
+        subject = data["subject"]
+        kind = Kind[subject["kind"]]
+        limits = {u["about"]: u["statement"] for u in data["unknowns"]}
+        sections = [
+            Section(
+                r["section"], summary=r["summary"], detail=r.get("detail", []), headline=r.get("headline", ""),
+                source=r.get("source", ""), limit=limits.get(r["id"], ""), finding=r.get("finding", ""),
+            )
+            for r in data["records"]
+        ]
+        report = Report(subject["file"], kind, subject["size"], subject["sha256"], sections)
+        stated = subject["report_id"]
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"Data subjek bundle tidak lengkap atau jenis berkas tidak dikenal: {exc}") from exc
+    if report.report_id != stated:
+        raise ValueError("report_id di bundle tidak cocok dengan nama file dan SHA-256-nya")
+    root = Path(workspace).resolve()
+    folder = (root / report.report_id).resolve()
+    if folder.parent != root:
+        raise ValueError("report_id tidak aman sebagai nama folder")
+    if folder.exists() and not force:
+        raise ValueError(f"Laporan '{report.report_id}' sudah ada. Pakai --force untuk menimpa")
+    report.workdir = folder
+    save(report)
+    return folder
+
+
 def check_file(path: Path) -> list[str]:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
