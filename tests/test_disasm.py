@@ -18,7 +18,7 @@ def test_disassemble_x64():
     assert rows[0].startswith("0x1000") and rows[0].endswith("push rbp")
     assert rows[-1].endswith("ret") and len(rows) == 3
     with pytest.raises(ValueError):
-        disasm.disassemble(b"\x90", 0, "arm")
+        disasm.disassemble(b"\x90", 0, "mips")
 
 
 def test_disassemble_reports_unread_tail():

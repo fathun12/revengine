@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 MAX_BYTES = 4096
-ARCHS = ("x64", "x86")
+ARCHS = ("x64", "x86", "arm64", "arm", "thumb")
 
 
 def parse_hex(text: str) -> bytes:
@@ -20,13 +20,19 @@ def parse_hex(text: str) -> bytes:
 
 def disassemble(data: bytes, base: int = 0, arch: str = "x64") -> list[str]:
     if arch not in ARCHS:
-        raise ValueError("Arsitektur harus x64 atau x86")
+        raise ValueError("Arsitektur harus x64, x86, arm64, arm, atau thumb")
     try:
         import capstone
     except ImportError as exc:
         raise ValueError("Library capstone belum terpasang: jalankan  .\\.venv\\Scripts\\python.exe -m pip install capstone") from exc
-    mode = capstone.CS_MODE_64 if arch == "x64" else capstone.CS_MODE_32
-    md = capstone.Cs(capstone.CS_ARCH_X86, mode)
+    family, mode = {
+        "x64": (capstone.CS_ARCH_X86, capstone.CS_MODE_64),
+        "x86": (capstone.CS_ARCH_X86, capstone.CS_MODE_32),
+        "arm64": (capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM),
+        "arm": (capstone.CS_ARCH_ARM, capstone.CS_MODE_ARM),
+        "thumb": (capstone.CS_ARCH_ARM, capstone.CS_MODE_THUMB),
+    }[arch]
+    md = capstone.Cs(family, mode)
     rows, used = [], 0
     for ins in md.disasm(data, base):
         used += ins.size
