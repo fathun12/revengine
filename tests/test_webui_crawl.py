@@ -144,6 +144,6 @@ def test_crawl_uses_sitemap_for_variety(monkeypatch, tmp_path):
 
 
 def test_grid_columns_ignore_line_names():
-    assert "__rvStructure" in webui.HOOK
-    assert "ncol(cx.gridTemplateColumns)" in webui.HOOK and "ncol(c.gridTemplateColumns)" in webui.HOOK
-    assert "gridTemplateColumns.split(' ').length" not in webui.HOOK
+    js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvStructure" in v)
+    assert "ncol(cx.gridTemplateColumns)" in js and "ncol(c.gridTemplateColumns)" in js
+    assert "gridTemplateColumns.split(' ').length" not in js
