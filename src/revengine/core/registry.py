@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from types import ModuleType
 
-from revengine.adapters import apksig, dotnet, electron, elf, firmware, gamemaker, ghidra, go, hardening, il2cpp, ilspy, jadx, macho, model, netcap, pe, pecert, pyc, pyinstaller, runtime, source, sqlite, strings, tauri, wasm
+from revengine.adapters import apksig, archive, dotnet, electron, elf, firmware, gamemaker, ghidra, go, godotpck, hardening, il2cpp, ilspy, jadx, lnk, macho, model, netcap, pe, pecert, pyc, pyinstaller, runtime, rust, source, sqlite, strings, tauri, wasm
 from revengine.core.detect import Kind
 
 PLAN: dict[Kind, list[ModuleType]] = {
-    Kind.PE_EXE: [pe, pecert, hardening, pyinstaller, go, dotnet, tauri, electron, gamemaker, strings],
+    Kind.PE_EXE: [pe, pecert, hardening, pyinstaller, go, rust, dotnet, tauri, electron, gamemaker, strings],
     Kind.ASAR: [electron],
     Kind.PE_DLL: [pe, pecert, hardening, go, dotnet, strings],
     Kind.APK: [apksig, jadx],
-    Kind.ELF: [elf, hardening, pyinstaller, go, strings],
+    Kind.ELF: [elf, hardening, pyinstaller, go, rust, strings],
     Kind.DEX: [strings],
     Kind.PYC: [pyc, strings],
     Kind.RUNTIME_LOG: [runtime],
@@ -23,6 +23,12 @@ PLAN: dict[Kind, list[ModuleType]] = {
     Kind.GGUF: [model],
     Kind.SAFETENSORS: [model],
     Kind.IL2CPP_META: [il2cpp],
+    Kind.TAR: [archive],
+    Kind.AR: [archive],
+    Kind.ZIP: [archive],
+    Kind.JAR: [archive],
+    Kind.GODOT_PCK: [godotpck],
+    Kind.LNK: [lnk],
     Kind.FIRMWARE: [firmware, strings],
     Kind.HAR: [netcap],
     Kind.PCAP: [netcap],

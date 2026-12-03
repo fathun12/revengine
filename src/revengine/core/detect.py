@@ -29,6 +29,10 @@ class Kind(Enum):
     GGUF = "Model AI (GGUF)"
     SAFETENSORS = "Model AI (safetensors)"
     IL2CPP_META = "Metadata Unity IL2CPP (global-metadata.dat)"
+    TAR = "Arsip TAR"
+    AR = "Arsip AR atau paket Debian (.deb)"
+    GODOT_PCK = "Paket game Godot (.pck)"
+    LNK = "Pintasan Windows (.lnk)"
     ZIP = "Arsip ZIP biasa"
     SOURCE_DIR = "Folder proyek kode sumber"
     UNKNOWN = "Tidak dikenali"
@@ -115,6 +119,14 @@ def _blob(head: bytes, path: Path) -> Kind | None:
         return Kind.GGUF
     if head.startswith(b"\xaf\x1b\xb1\xfa"):
         return Kind.IL2CPP_META
+    if head[257:262] == b"ustar":
+        return Kind.TAR
+    if head.startswith(b"!<arch>\n"):
+        return Kind.AR
+    if head.startswith(b"GDPC"):
+        return Kind.GODOT_PCK
+    if head.startswith(b"L\x00\x00\x00\x01\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46"):
+        return Kind.LNK
     if len(head) > 10 and head[8:10] in (b'{"', b"{}"):
         n = int.from_bytes(head[:8], "little")
         if 2 <= n <= 100_000_000 and n + 8 <= path.stat().st_size:
