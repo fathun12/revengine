@@ -1002,6 +1002,12 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             dark_diff = _dark_diff(schemes[0], schemes[1])
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             dark_diff = None
+        click_md: list[str] = []
+        try:
+            cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "light"}])
+            click_md = _click_states(cdp, landed, settle)
+        except (RuntimeError, TimeoutError, ValueError, KeyError):
+            click_md = []
     finally:
         if cdp is not None:
             cdp.close()
@@ -1010,6 +1016,8 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
     report = build_report(url, prep, steps, final, sorted(shots), hovers, structure=structure, mobile=mobile)
     report.markdown = markdown_text
     report.ui_md = _ui_markdown(url, prep, ui_tree, (mobile or {}).get("tree", ""), final, hovers, dark_diff)
+    if click_md:
+        report.ui_md += "\n".join(click_md) + "\n"
     if landed.rstrip("/") != url.rstrip("/"):
         report.source_url = f"{url} (dialihkan ke {landed})"
     report.workdir = WORKSPACE / report.report_id
@@ -1237,6 +1245,58 @@ def _write_index(start: str, pages, skipped, failed, rejected=None, sitemap_coun
     path = folder / "index.md"
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
+
+
+_CLICK_SEL = r"""(() => {
+  const q = 'button,[role=button],[role=tab],summary,[aria-expanded],[aria-controls]';
+  const all = [];
+  for (const e of document.querySelectorAll(q)) {
+    if (e.closest('form') || e.closest('a[href]') || e.disabled) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    all.push(e);
+  }
+"""
+_CLICK_LIST = _CLICK_SEL + r"""
+  return JSON.stringify(all.slice(0, 12).map((e) => ({
+    sel: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : ''),
+    text: (e.textContent || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 40)
+  })));
+})()"""
+
+
+def _click_states(cdp, landed: str, settle: float) -> list[str]:
+    def load() -> str:
+        cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
+        nav = cdp.call("Page.navigate", url=landed)
+        if nav.get("errorText"):
+            raise ValueError(nav["errorText"])
+        cdp.wait("Page.loadEventFired", LOAD_TIMEOUT)
+        time.sleep(settle + 1.0)
+        cdp.js(DEFS)
+        return json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
+
+    load()
+    cands = json.loads(cdp.js(_CLICK_LIST) or "[]")
+    out: list[str] = []
+    for i, c in enumerate(cands):
+        try:
+            before = load()
+            cdp.js(_CLICK_SEL + "  all[" + str(i) + "].click(); return 'ok';\n})()")
+            time.sleep(0.9)
+            after = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
+        except (RuntimeError, TimeoutError, ValueError, KeyError):
+            continue
+        diff = _dark_diff(before, after, 25)
+        out.append(f"### {c.get('sel')} \"{c.get('text')}\"")
+        if diff:
+            out += ["```"] + [ln[:200] for ln in diff] + ["```"]
+        else:
+            out.append("tanpa perubahan pohon")
+    if not out:
+        return []
+    head = ["", "## Klik terukur 1366x768 (button, role=button, role=tab, summary, aria-expanded/aria-controls; tanpa form dan link; muat ulang tiap klik; hanya baris pohon yang baru atau berubah, posisi dan teks isi diabaikan)"]
+    return head + out + [""]
 
 
 def _dark_diff(light: str, dark: str, limit: int = 400) -> list[str]:

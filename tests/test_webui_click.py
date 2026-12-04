@@ -1,0 +1,54 @@
+import json
+
+from revengine.core import webui
+from revengine.core.webui import DEFS, _click_states
+
+BASE = 'div.root [0,0 10x10]\n  button.menu [0,0 5x5] cursor pointer "Menu"'
+EXTRA = '\n  div#panel [0,0 9x9] opacity 1'
+
+
+class Fake:
+    def __init__(self):
+        self.events = []
+        self.clicked = False
+
+    def call(self, method, **kw):
+        if method == "Page.navigate":
+            self.clicked = False
+        return {}
+
+    def wait(self, *a):
+        return None
+
+    def js(self, code):
+        if code == DEFS:
+            return ""
+        if ".click()" in code:
+            self.clicked = True
+            return "ok"
+        if "__rvUiTree" in code:
+            return json.dumps({"tree": BASE + (EXTRA if self.clicked else "")})
+        if "querySelectorAll" in code:
+            return json.dumps([{"sel": "button.menu", "text": "Menu"}])
+        return ""
+
+
+def test_click_states_reports_new_lines(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+    out = _click_states(Fake(), "https://x.test/", 0)
+    text = "\n".join(out)
+    assert '### button.menu "Menu"' in text
+    assert "div#panel" in text
+    assert "Klik terukur" in text
+
+
+def test_click_states_empty_when_no_candidates(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+
+    class Empty(Fake):
+        def js(self, code):
+            if "querySelectorAll" in code and ".click()" not in code:
+                return "[]"
+            return super().js(code)
+
+    assert _click_states(Empty(), "https://x.test/", 0) == []
