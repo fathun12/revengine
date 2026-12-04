@@ -1325,6 +1325,38 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
     return head + out + [""]
 
 
+def ui_stats(folder) -> str:
+    """One-line summary of a saved ui.md: element counts per section, svg, hidden, clicks."""
+    import re
+    from pathlib import Path
+
+    f = Path(folder) / "ui.md"
+    if not f.is_file():
+        return "ui.md tidak ada"
+    box = re.compile(r"\[-?\d+,-?\d+ \d+x\d+\]")
+    counts: dict[str, int] = {}
+    svg = hidden = 0
+    cur = ""
+    for ln in f.read_text(encoding="utf-8").splitlines():
+        if ln.startswith("## "):
+            cur = ln[3:].split(" ", 1)[0]
+            counts.setdefault(cur, 0)
+            continue
+        if re.match(r"^\s+svg ", ln):
+            svg += 1
+        if "visibility hidden" in ln:
+            hidden += 1
+        if cur in ("Reveal", "Hover"):
+            counts[cur] += ln.startswith("- ")
+        elif cur == "Klik":
+            counts[cur] += ln.startswith("### ")
+        elif cur and box.search(ln):
+            counts[cur] += 1
+    g = counts.get
+    return (f"Desktop {g('Desktop', 0)} elemen | Mobile {g('Mobile', 0)} | mode gelap {g('Mode', 0)} baris beda | "
+            f"reveal {g('Reveal', 0)} | hover {g('Hover', 0)} | klik {g('Klik', 0)} | svg {svg} | visibility hidden {hidden}")
+
+
 def _dark_diff(light: str, dark: str, limit: int = 400, ignore: tuple = ()) -> list[str]:
     import re
 

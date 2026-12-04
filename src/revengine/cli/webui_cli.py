@@ -3,6 +3,7 @@
 Usage:
   python -m revengine.cli.webui_cli <url> [--ya] [--lokal] [--halaman=N] [--sitemap] [--depth=N] [--include=REGEX] [--exclude=REGEX] [--subdomain] [--query] [--hash] [--dedupe] [--pathdepth=N] [--scope]
     --ya         skip the confirmation question
+    --ringkas    print only the one-line UI summary, not every report section
     --halaman=N  read up to N pages of the same site (default 1, maximum 1000)
     --sitemap    also pick varied pages from the site's sitemap.xml
     --depth=N    follow links at most N hops from the start page
@@ -64,8 +65,10 @@ def main() -> None:
         return
     for report, folder in done:
         print(report.report_id)
-        for s in report.sections:
-            print(f"- {s.name}: {s.headline or (s.summary[0] if s.summary else '')}")
+        if "--ringkas" not in args:
+            for s in report.sections:
+                print(f"- {s.name}: {s.headline or (s.summary[0] if s.summary else '')}")
+        print(f"Ringkasan UI: {webui.ui_stats(folder)}")
         print(f"Hasil: {folder}")
         if (folder / "ui.md").is_file():
             print(f"UI Markdown: {folder / 'ui.md'}")

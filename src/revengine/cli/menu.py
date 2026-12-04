@@ -272,6 +272,8 @@ def _run_webui() -> None:
         return
     for report, folder in done:
         _show_result(report, folder)
+    for _r, _f in done:
+        console.print(f"[cyan]Ringkasan UI:[/cyan] {escape(webui.ui_stats(_f))}")
     if index:
         console.print(f"Ringkasan crawl: {escape(str(index))}")
     if skipped or failed:
