@@ -1451,18 +1451,66 @@ def _shrink_ui(text: str, min_len: int = 200) -> tuple[str, int, int]:
     return "\n".join(out), count, saved
 
 
+def _tree_parts(line: str):
+    body = line.lstrip(" ")
+    a = body.find(" [")
+    if a <= 0:
+        return None
+    b = body.find("]", a)
+    if b < 0:
+        return None
+    box, rest = body[a + 2:b], body[b + 1:]
+    if " " not in box or not rest.startswith(" "):
+        return None
+    xy, wh = box.split(" ", 1)
+    return line[:len(line) - len(body)], body[:a], xy, wh, rest
+
+
+def _shrink_mobile(text: str, min_len: int = 60) -> tuple[str, int, int]:
+    """In the Mobile tree, point lines whose properties equal a Desktop line to that line; returns (text, lines changed, characters saved)."""
+    lines = text.split("\n")
+    sect = ""
+    desk: dict[str, str] = {}
+    count = saved = 0
+    for i, line in enumerate(lines):
+        if line.startswith("#"):
+            sect = "desktop" if line.startswith("## Desktop 1366x768") else "mobile" if line.startswith("## Mobile 390x844") else ""
+            continue
+        if not sect:
+            continue
+        p = _tree_parts(line)
+        if p is None:
+            continue
+        ind, sel, xy, wh, rest = p
+        key = sel + rest
+        if sect == "desktop":
+            desk.setdefault(key, xy)
+        elif len(rest) >= min_len and key in desk:
+            new = f"{ind}{sel} [{xy} {wh}] (isi sama dengan Desktop [{desk[key]}])"
+            saved += len(line) - len(new)
+            count += 1
+            lines[i] = new
+    return "\n".join(lines), count, saved
+
+
 def ai_package(folder, out_dir) -> "Path":
     """Write one Markdown file (instruction + ui.md + page text) that an AI can use to rebuild the page."""
     from pathlib import Path
 
     folder, out_dir = Path(folder), Path(out_dir)
     ui, count, saved = _shrink_ui((folder / "ui.md").read_text(encoding="utf-8"))
+    ui, mcount, _ = _shrink_mobile(ui)
     page = folder / "page.md"
     note = ""
     if count:
         note = (
             f"\nCatatan ukuran: {count} segmen panjang berulang diringkas (hemat {saved // 1024} KB). "
             "Penunjuk \"(sama dengan <selector [kotak]>)\" berarti isi segmen itu sama persis dengan segmen pada baris ber-selector itu yang muncul lebih dulu; salin isinya dari sana.\n\n"
+        )
+    if mcount:
+        note += (
+            f"\nCatatan Mobile: {mcount} baris pohon Mobile yang propertinya sama persis dengan baris Desktop diringkas jadi "
+            "\"(isi sama dengan Desktop [x,y])\": salin properti dari baris Desktop ber-selector dan posisi itu; kotak [x,y WxH] di baris Mobile tetap berlaku.\n\n"
         )
     text = AI_HEADER + note + ui
     if page.is_file():
