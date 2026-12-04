@@ -1493,6 +1493,41 @@ def _shrink_mobile(text: str, min_len: int = 60) -> tuple[str, int, int]:
     return "\n".join(lines), count, saved
 
 
+def _fold_clicks(text: str, min_run: int = 14, head: int = 10, tail: int = 2) -> tuple[str, int, int]:
+    """In the click section, fold long runs of same-selector sibling lines (staggered strips and cells); returns (text, lines folded, characters saved)."""
+    lines = text.split("\n")
+    out: list[str] = []
+    in_click = False
+    folded = 0
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.startswith("# ") or line.startswith("## "):
+            in_click = line.startswith("## Klik terukur")
+        p = _tree_parts(line) if in_click else None
+        if p is None:
+            out.append(line)
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lines):
+            q = _tree_parts(lines[j])
+            if q is None or q[0] != p[0] or q[1] != p[1]:
+                break
+            j += 1
+        if j - i >= min_run:
+            n = j - i - head - tail
+            out += lines[i:i + head]
+            out.append(f"{p[0]}... +{n} sejenis: {p[1]} (pola sama, nilai beda; {head} baris pertama dan {tail} terakhir ditulis)")
+            out += lines[j - tail:j]
+            folded += n
+        else:
+            out += lines[i:j]
+        i = j
+    res = "\n".join(out)
+    return res, folded, len(text) - len(res)
+
+
 def ai_package(folder, out_dir) -> "Path":
     """Write one Markdown file (instruction + ui.md + page text) that an AI can use to rebuild the page."""
     from pathlib import Path
@@ -1500,6 +1535,7 @@ def ai_package(folder, out_dir) -> "Path":
     folder, out_dir = Path(folder), Path(out_dir)
     ui, count, saved = _shrink_ui((folder / "ui.md").read_text(encoding="utf-8"))
     ui, mcount, _ = _shrink_mobile(ui)
+    ui, kcount, _ = _fold_clicks(ui)
     page = folder / "page.md"
     note = ""
     if count:
@@ -1511,6 +1547,11 @@ def ai_package(folder, out_dir) -> "Path":
         note += (
             f"\nCatatan Mobile: {mcount} baris pohon Mobile yang propertinya sama persis dengan baris Desktop diringkas jadi "
             "\"(isi sama dengan Desktop [x,y])\": salin properti dari baris Desktop ber-selector dan posisi itu; kotak [x,y WxH] di baris Mobile tetap berlaku.\n\n"
+        )
+    if kcount:
+        note += (
+            f"\nCatatan Klik: {kcount} baris sejenis di bagian Klik terukur dilipat jadi \"... +N sejenis: selector\" "
+            "(baris saudara dengan pola sama dan nilai bertahap, misalnya bilah tirai atau sel kisi): tiru polanya dari baris yang ditulis.\n\n"
         )
     text = AI_HEADER + note + ui
     if page.is_file():
