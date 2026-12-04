@@ -391,6 +391,13 @@ DEFS = r"""
       if (c.animationName !== 'none') o.push('animasi ' + c.animationName + ' ' + c.animationDuration + ' ' + c.animationTimingFunction + ' x' + c.animationIterationCount + (c.animationDelay !== '0s' ? ' tunda ' + c.animationDelay : '') + (c.animationTimeline && c.animationTimeline !== 'auto' ? ' timeline ' + c.animationTimeline : ''));
       return o;
     };
+    const leaf = (k) => {
+      const t = k.tagName.toUpperCase();
+      if (t === 'IMG') { const u = k.currentSrc || k.getAttribute('src') || ''; return ' src ' + short(u.indexOf('data:') === 0 ? 'data:' : u, 100) + (k.naturalWidth ? ' natural ' + k.naturalWidth + 'x' + k.naturalHeight : ''); }
+      if (t === 'SVG') return k.getAttribute('viewBox') ? ' viewBox ' + k.getAttribute('viewBox') : '';
+      if (t === 'VIDEO') return ' video' + (k.getAttribute('poster') ? ' poster ' + short(k.getAttribute('poster'), 100) : '');
+      return '';
+    };
     const walk = (e, depth, pc) => {
       if (count >= 1500 || depth > 16) return;
       const sigs = new Map(), skipped = new Map();
@@ -407,7 +414,7 @@ DEFS = r"""
         if (n > 3) { skipped.set(sg, (skipped.get(sg) || 0) + 1); continue; }
         count++;
         const own = [...k.childNodes].filter((x) => x.nodeType === 3).map((x) => x.nodeValue.trim()).filter(Boolean).join(' ').slice(0, 40);
-        lines.push('  '.repeat(depth) + sel(k) + ' [' + Math.round(r.left) + ',' + Math.round(r.top + window.scrollY) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ']' + (p ? ' ' + p : '') + (own ? ' "' + own + '"' : ''));
+        lines.push('  '.repeat(depth) + sel(k) + ' [' + Math.round(r.left) + ',' + Math.round(r.top + window.scrollY) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ']' + (p ? ' ' + p : '') + leaf(k) + (own ? ' "' + own + '"' : ''));
         if (!LEAF.test(k.tagName.toUpperCase())) walk(k, depth + 1, c);
       }
       for (const [sg, n] of skipped) lines.push('  '.repeat(depth) + '... +' + n + ' sejenis: ' + sg.split('@@')[0]);
@@ -1229,8 +1236,13 @@ def _write_index(start: str, pages, skipped, failed, rejected=None, sitemap_coun
 
 
 def _dark_diff(light: str, dark: str, limit: int = 400) -> list[str]:
-    seen = set(light.splitlines())
-    lines = [ln for ln in dark.splitlines() if ln not in seen]
+    import re
+
+    def key(ln: str) -> str:
+        return re.sub(r"\[-?\d+,-?\d+ ", "[", ln)
+
+    seen = {key(ln) for ln in light.splitlines()}
+    lines = [ln for ln in dark.splitlines() if key(ln) not in seen]
     if len(lines) > limit:
         lines = lines[:limit] + [f"... +{len(lines) - limit} baris berbeda lainnya"]
     return lines

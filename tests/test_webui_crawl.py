@@ -391,6 +391,14 @@ def test_dark_mode_section():
     assert "Mode gelap" not in webui._ui_markdown("https://a.com/", {}, "", "", {"reveals": []}, [])
 
 
+def test_dark_diff_ignores_position_shift_and_leaf_info():
+    light = "  div.a [0,100 10x10] latar rgb(255, 255, 255)"
+    dark = "  div.a [0,118 10x10] latar rgb(255, 255, 255)\n  div.b [0,0 5x5] latar rgb(0, 0, 0)"
+    assert webui._dark_diff(light, dark) == ["  div.b [0,0 5x5] latar rgb(0, 0, 0)"]
+    js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvUiTree" in v)
+    assert "naturalWidth" in js and "viewBox" in js and "poster" in js
+
+
 def test_mcp_markdown_tools(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
