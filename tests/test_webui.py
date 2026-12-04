@@ -138,3 +138,13 @@ def test_crawl_skips_redirect_duplicate(monkeypatch, tmp_path):
     monkeypatch.setattr("revengine.core.pipeline.save", lambda r: tmp_path)
     pages, skipped, failed, index = webui.crawl("https://example.com/goto", 4)
     assert len(pages) == 1 and calls == ["https://example.com/goto"]
+
+
+def test_defs_svg_path_bg_url_hover_scope():
+    assert "querySelectorAll('path')" in webui.DEFS and "svgSeen" in webui.DEFS
+    assert "url(data:)" in webui.DEFS and "? 'url' :" not in webui.DEFS
+    assert "scopeOf" in webui.DEFS and "hidden ? 3 : 0" in webui.DEFS
+
+
+def test_ai_header_explains_svg_path():
+    assert "atribut d" in webui.AI_HEADER and "isi path SVG (hanya viewBox)" not in webui.AI_HEADER

@@ -241,6 +241,16 @@ DEFS = r"""
     const c = getComputedStyle(e);
     return { opacity: c.opacity, transform: c.transform, scale: c.scale, translate: c.translate, color: c.color, background: c.backgroundColor, shadow: c.boxShadow, filter: c.filter, border: c.borderTopWidth === '0px' ? 'none' : c.borderTopColor, outline: c.outlineStyle === 'none' ? 'none' : c.outlineStyle + ' ' + c.outlineColor, textDecoration: c.textDecorationLine, width: c.width, height: c.height, bgSize: c.backgroundSize, bgPos: c.backgroundPosition, clipPath: c.clipPath };
   };
+  const scopeOf = (e) => {
+    const r = e.getBoundingClientRect(), a = Math.max(r.width * r.height, 1);
+    let s = e;
+    for (let p = e.parentElement, d = 0; p && p !== document.body && d < 8; p = p.parentElement, d++) {
+      const q = p.getBoundingClientRect();
+      if (q.width * q.height > a * 2) break;
+      s = p;
+    }
+    return s;
+  };
   window.__rvHoverTargets = async () => {
     window.scrollTo(0, 0); await sleep(300);
     hov = [];
@@ -264,16 +274,21 @@ DEFS = r"""
       seen.add(s);
       const ms = (v) => v.split(',').map((q) => (parseFloat(q) || 0) * (q.trim().endsWith('ms') ? 1 : 1000));
       const dur = Math.max(...ms(cs.transitionDuration), ...['::before', '::after'].map((q) => Math.max(...ms(getComputedStyle(e, q).transitionDuration)))), dly = Math.max(...ms(cs.transitionDelay));
-      let kidMs = 0;
-      for (const k of [...e.querySelectorAll('*')].slice(0, 40)) { const kc = getComputedStyle(k); kidMs = Math.max(kidMs, Math.max(...ms(kc.transitionDuration)) + Math.max(...ms(kc.transitionDelay))); }
-      const interest = (cs.cursor === 'pointer' ? 2 : 0) + (dur > 0 ? 2 : 0) + (kidMs > 0 ? 1 : 0) + (/^(A|BUTTON|SUMMARY)$/.test(e.tagName) ? 1 : 0);
-      if (interest > 0) pool.push({ e, s, x, y: y + Math.round(window.scrollY), b: null, interest, ms: dur + dly + kidMs, band: Math.min(7, Math.floor((y + window.scrollY) / (docH / 8))) });
+      let kidMs = 0, hidden = false;
+      const sc = scopeOf(e);
+      for (const k of [sc, ...sc.querySelectorAll('*')].slice(0, 60)) {
+        const kc = getComputedStyle(k);
+        kidMs = Math.max(kidMs, Math.max(...ms(kc.transitionDuration)) + Math.max(...ms(kc.transitionDelay)));
+        if (k !== e && !hidden && parseFloat(kc.opacity) < 0.1 && k.getBoundingClientRect().width >= 20) hidden = true;
+      }
+      const interest = (cs.cursor === 'pointer' ? 2 : 0) + (dur > 0 ? 2 : 0) + (kidMs > 0 ? 1 : 0) + (/^(A|BUTTON|SUMMARY)$/.test(e.tagName) ? 1 : 0) + (hidden ? 3 : 0);
+      if (interest > 0) pool.push({ e, sc, s, x, y: y + Math.round(window.scrollY), b: null, interest, ms: dur + dly + kidMs, band: Math.min(7, Math.floor((y + window.scrollY) / (docH / 8))) });
     }
     pool.sort((a, b) => b.interest - a.interest);
     const perBand = [0, 0, 0, 0, 0, 0, 0, 0];
     for (const p of pool) {
-      if (hov.length >= 24) break;
-      if (perBand[p.band] >= 3) continue;
+      if (hov.length >= 28) break;
+      if (perBand[p.band] >= 4) continue;
       perBand[p.band]++;
       hov.push(p);
     }
@@ -285,10 +300,11 @@ DEFS = r"""
     if (!c.content || c.content === 'none' || c.content === 'normal') return null;
     return { opacity: c.opacity, transform: c.transform, width: c.width, height: c.height, background: c.backgroundColor, color: c.color, shadow: c.boxShadow, left: c.left, top: c.top };
   };
-  const kidsOf = (root) => {
+  const kidsOf = (root, self) => {
     const out = [], seenK = new Set();
-    for (const k of root.querySelectorAll('*')) {
-      if (out.length >= 40) break;
+    for (const k of [...(root !== self ? [root] : []), ...root.querySelectorAll('*')]) {
+      if (out.length >= 60) break;
+      if (k === self) continue;
       if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|BR|SOURCE|TRACK)$/.test(k.tagName.toUpperCase())) continue;
       if (getComputedStyle(k).display === 'none') continue;
       const s = sel(k);
@@ -308,7 +324,7 @@ DEFS = r"""
     if (!hit || !(h.e === hit || h.e.contains(hit))) return JSON.stringify(null);
     return JSON.stringify({ x, y });
   };
-  window.__rvHoverBefore = (i) => { hov[i].b = HS(hov[i].e); hov[i].pb = { '::before': PS(hov[i].e, '::before'), '::after': PS(hov[i].e, '::after') }; hov[i].kids = kidsOf(hov[i].e); return 'ok'; };
+  window.__rvHoverBefore = (i) => { hov[i].b = HS(hov[i].e); hov[i].pb = { '::before': PS(hov[i].e, '::before'), '::after': PS(hov[i].e, '::after') }; hov[i].kids = kidsOf(hov[i].sc || hov[i].e, hov[i].e); return 'ok'; };
   window.__rvHoverAfter = (i) => {
     const h = hov[i], a = HS(h.e), c = getComputedStyle(h.e), changed = {};
     for (const k of HK) { if (a[k] !== h.b[k]) changed[k] = [String(h.b[k]).slice(0, 80), String(a[k]).slice(0, 80)]; }
@@ -347,6 +363,7 @@ DEFS = r"""
     const quad = (c, p) => { const a = ['Top', 'Right', 'Bottom', 'Left'].map((s) => px(c[p + s])); return a.every((v) => v === 0) ? '' : a.join(' '); };
     const lines = [];
     let count = 0;
+    const svgSeen = new Map();
     const props = (e, c, pc) => {
       const o = [], d = c.display;
       if (d !== 'block' && d !== 'inline') o.push('display ' + d);
@@ -359,7 +376,7 @@ DEFS = r"""
       if (c.maxWidth !== 'none') o.push('max-width ' + c.maxWidth);
       if (c.overflowX !== 'visible' || c.overflowY !== 'visible') o.push('overflow ' + c.overflowX + '/' + c.overflowY);
       if (c.backgroundColor !== 'rgba(0, 0, 0, 0)') o.push('latar ' + c.backgroundColor);
-      if (c.backgroundImage !== 'none') o.push('latar-gambar ' + (c.backgroundImage.indexOf('url') === 0 ? 'url' : short(c.backgroundImage, 90)) + ' size ' + c.backgroundSize + ' pos ' + c.backgroundPosition);
+      if (c.backgroundImage !== 'none') o.push('latar-gambar ' + short(c.backgroundImage.replace(/url\("data:(?:[^"\\]|\\.)*"\)/g, 'url(data:)').replace(/url\("((?:[^"\\]|\\.)*)"\)/g, 'url($1)'), 400) + ' size ' + c.backgroundSize + ' pos ' + c.backgroundPosition);
       if (c.borderTopWidth !== '0px' || c.borderBottomWidth !== '0px' || c.borderLeftWidth !== '0px') o.push('border ' + c.borderTopWidth + ' ' + c.borderTopStyle + ' ' + c.borderTopColor + (c.borderBottomWidth !== c.borderTopWidth ? ' (bawah ' + c.borderBottomWidth + ')' : ''));
       if (c.borderTopLeftRadius !== '0px') o.push('radius ' + c.borderTopLeftRadius);
       if (c.boxShadow !== 'none') o.push('bayangan ' + short(c.boxShadow, 80));
@@ -392,10 +409,20 @@ DEFS = r"""
       if (c.animationName !== 'none') o.push('animasi ' + c.animationName + ' ' + c.animationDuration + ' ' + c.animationTimingFunction + ' x' + c.animationIterationCount + (c.animationDelay !== '0s' ? ' tunda ' + c.animationDelay : '') + (c.animationTimeline && c.animationTimeline !== 'auto' ? ' timeline ' + c.animationTimeline : ''));
       return o;
     };
-    const leaf = (k) => {
+    const leaf = (k, r, where) => {
       const t = k.tagName.toUpperCase();
       if (t === 'IMG') { const u = k.currentSrc || k.getAttribute('src') || ''; return ' src ' + short(u.indexOf('data:') === 0 ? 'data:' : u, 300) + (k.naturalWidth ? ' natural ' + k.naturalWidth + 'x' + k.naturalHeight : ''); }
-      if (t === 'SVG') return k.getAttribute('viewBox') ? ' viewBox ' + k.getAttribute('viewBox') : '';
+      if (t === 'SVG') {
+        const vb = k.getAttribute('viewBox') ? ' viewBox ' + k.getAttribute('viewBox') : '';
+        const ps = [...k.querySelectorAll('path')].map((p) => p.getAttribute('d') || '').filter(Boolean);
+        if (!ps.length) return vb;
+        const d = ps.join(' | ');
+        if (svgSeen.has(d)) return vb + ' | path sama dengan svg ' + svgSeen.get(d);
+        svgSeen.set(d, where);
+        const fill = getComputedStyle(k.querySelector('path')).fill;
+        const cap = r.width >= 30 || r.height >= 30 ? 3000 : 600;
+        return vb + ' | fill ' + fill + ' | path ' + short(d, cap) + (d.length > cap ? ' (terpotong)' : '');
+      }
       if (t === 'VIDEO') return ' video' + (k.getAttribute('poster') ? ' poster ' + short(k.getAttribute('poster'), 100) : '');
       return '';
     };
@@ -418,7 +445,7 @@ DEFS = r"""
         if (n > 3) { skipped.set(sg, (skipped.get(sg) || 0) + 1); continue; }
         count++;
         const own = [...k.childNodes].filter((x) => x.nodeType === 3).map((x) => x.nodeValue.trim()).filter(Boolean).join(' ').slice(0, 40);
-        lines.push('  '.repeat(depth) + sel(k) + ' [' + Math.round(r.left) + ',' + Math.round(r.top + window.scrollY) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ']' + (p ? ' ' + p : '') + leaf(k) + (own ? ' "' + own + '"' : ''));
+        lines.push('  '.repeat(depth) + sel(k) + ' [' + Math.round(r.left) + ',' + Math.round(r.top + window.scrollY) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ']' + (p ? ' ' + p : '') + leaf(k, r, '[' + Math.round(r.left) + ',' + Math.round(r.top + window.scrollY) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ']') + (own ? ' "' + own + '"' : ''));
         if (!LEAF.test(k.tagName.toUpperCase())) walk(k, depth + 1, c);
       }
       for (const [sg, n] of skipped) lines.push('  '.repeat(depth) + '... +' + n + ' sejenis: ' + sg.split('@@')[0]);
@@ -1335,7 +1362,9 @@ Aturan:
 3. Gambar: pakai URL src yang tertulis. Teks isi: ambil dari bagian "Teks isi halaman" di akhir.
 4. Kalau ada nilai yang tidak ada di data, tanyakan dulu, jangan karang.
 5. Baris "... +N sejenis: selector" berarti ada N elemen lagi dengan selector dan gaya identik. Ulangi komponen yang sama sebanyak itu. Isinya (teks, gambar) ambil dari bagian "Teks isi halaman".
-6. Data TIDAK memuat: isi path SVG (hanya viewBox), file font berlisensi (hanya nama), URL latar-gambar (tertulis "url"), dan isi widget pihak ketiga (elemen kosong). Untuk itu pakai pengganti sederhana dan beri tahu apa yang kamu ganti.
+6. Baris svg memuat viewBox, fill, dan path (atribut d). Pakai path itu apa adanya untuk logo dan ikon. "(terpotong)" berarti path tidak lengkap. "path sama dengan svg [x,y ...]" berarti ikonnya sama dengan svg di kotak itu. latar-gambar memuat URL aslinya; url(data:) berarti gambar tertanam yang tidak disalin.
+7. Data TIDAK memuat: file font berlisensi (hanya nama) dan isi widget pihak ketiga (elemen kosong). Untuk itu pakai pengganti sederhana dan beri tahu apa yang kamu ganti.
+8. Di bagian "Hover terukur", baris "anak" adalah elemen di dalam kartu atau pembungkus yang ikut berubah saat elemen itu di-hover, misalnya overlay yang muncul.
 
 """
 
