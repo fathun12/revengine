@@ -196,7 +196,7 @@ DEFS = r"""
       const maybe = parseFloat(cs.opacity) < 0.99 || cs.visibility === 'hidden' || cs.transform !== 'none' || cs.filter !== 'none' || cs.clipPath !== 'none' || hint.test(clsOf(e)) || moving;
       if (maybe && tracked.length < 1500) {
         const r = e.getBoundingClientRect();
-        if (r.width >= 8 && r.height >= 8) { const s0 = snap(e); tracked.push({ e, s0, last: key(s0), cur: s0, cls0: clsOf(e), changes: 0, first: -1 }); }
+        if (r.width >= 8 && r.height >= 8) { const s0 = snap(e); tracked.push({ e, s0, last: key(s0), cur: s0, cls0: clsOf(e), changes: 0, first: -1, box: [Math.round(r.left), Math.round(r.top + window.scrollY), Math.round(r.width), Math.round(r.height)] }); }
       }
     }
     out.transitions = top(trans, 40); out.animations = top(anim, 40); out.fonts = top(fonts, 8); out.colors = top(colors, 12);
@@ -230,8 +230,7 @@ DEFS = r"""
       const c1 = clsOf(t.e).split(/\s+/).filter(Boolean), c0 = t.cls0.split(/\s+/).filter(Boolean);
       const added = c1.filter((x) => !c0.includes(x)).slice(0, 4), removed = c0.filter((x) => !c1.includes(x)).slice(0, 4);
       const kind = added.length || removed.length ? 'kelas berubah' : t.changes >= 4 ? 'terkait scroll (parallax/scrub)' : 'transisi/animasi';
-      const bx = t.e.getBoundingClientRect();
-      res.push({ el: sel(t.e), box: [Math.round(bx.left), Math.round(bx.top + window.scrollY), Math.round(bx.width), Math.round(bx.height)], kind, first: t.first, changes: t.changes, from: t.s0, to: t.cur, added, removed, reverts: key(snap(t.e)) === key(t.s0) });
+      res.push({ el: sel(t.e), box: t.box, kind, first: t.first, changes: t.changes, from: t.s0, to: t.cur, added, removed, reverts: key(snap(t.e)) === key(t.s0) });
     }
     res.sort((a, b) => a.first - b.first);
     return JSON.stringify({ tracked: tracked.length, detached, reveals: res.slice(0, 300) });
@@ -247,29 +246,34 @@ DEFS = r"""
     hov = [];
     const seen = new Set();
     const pool = [];
+    const docH = Math.max(document.documentElement.scrollHeight, innerHeight);
     const cand = document.querySelectorAll('a[href], button, [role="button"], [role="tab"], summary, input[type="submit"], [class*="card"], [class*="btn"], [class*="button"], [class*="item"], img');
     for (const e of cand) {
       if (pool.length >= 400) break;
       const r = e.getBoundingClientRect();
-      if (r.width < 20 || r.height < 12 || r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth) continue;
+      if (r.width < 20 || r.height < 12 || r.left < 0 || r.right > innerWidth) continue;
       const cs = getComputedStyle(e);
       if (cs.visibility === 'hidden' || cs.display === 'none') continue;
       const s = sel(e);
       if (seen.has(s)) continue;
       const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
-      const hit = document.elementFromPoint(x, y);
-      if (!hit || !(e === hit || e.contains(hit))) continue;
+      if (r.top >= 0 && r.bottom <= innerHeight) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || !(e === hit || e.contains(hit))) continue;
+      }
       seen.add(s);
       const ms = (v) => v.split(',').map((q) => (parseFloat(q) || 0) * (q.trim().endsWith('ms') ? 1 : 1000));
       const dur = Math.max(...ms(cs.transitionDuration), ...['::before', '::after'].map((q) => Math.max(...ms(getComputedStyle(e, q).transitionDuration)))), dly = Math.max(...ms(cs.transitionDelay));
-      const interest = (cs.cursor === 'pointer' ? 2 : 0) + (dur > 0 ? 2 : 0) + (/^(A|BUTTON|SUMMARY)$/.test(e.tagName) ? 1 : 0);
-      if (interest > 0) pool.push({ e, s, x, y, b: null, interest, ms: dur + dly, band: Math.min(3, Math.floor(y / (innerHeight / 4))) });
+      let kidMs = 0;
+      for (const k of [...e.querySelectorAll('*')].slice(0, 40)) { const kc = getComputedStyle(k); kidMs = Math.max(kidMs, Math.max(...ms(kc.transitionDuration)) + Math.max(...ms(kc.transitionDelay))); }
+      const interest = (cs.cursor === 'pointer' ? 2 : 0) + (dur > 0 ? 2 : 0) + (kidMs > 0 ? 1 : 0) + (/^(A|BUTTON|SUMMARY)$/.test(e.tagName) ? 1 : 0);
+      if (interest > 0) pool.push({ e, s, x, y: y + Math.round(window.scrollY), b: null, interest, ms: dur + dly + kidMs, band: Math.min(7, Math.floor((y + window.scrollY) / (docH / 8))) });
     }
     pool.sort((a, b) => b.interest - a.interest);
-    const perBand = [0, 0, 0, 0];
+    const perBand = [0, 0, 0, 0, 0, 0, 0, 0];
     for (const p of pool) {
-      if (hov.length >= 20) break;
-      if (perBand[p.band] >= 6) continue;
+      if (hov.length >= 24) break;
+      if (perBand[p.band] >= 3) continue;
       perBand[p.band]++;
       hov.push(p);
     }
@@ -293,6 +297,16 @@ DEFS = r"""
       out.push({ e: k, s, b: HS(k), pb: { '::before': PS(k, '::before'), '::after': PS(k, '::after') } });
     }
     return out;
+  };
+  window.__rvHoverAim = async (i) => {
+    const h = hov[i], r0 = h.e.getBoundingClientRect();
+    window.scrollTo({ top: Math.max(0, Math.round(r0.top + window.scrollY - innerHeight / 2 + r0.height / 2)), behavior: 'instant' });
+    await sleep(900);
+    const r = h.e.getBoundingClientRect();
+    const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+    const hit = document.elementFromPoint(x, y);
+    if (!hit || !(h.e === hit || h.e.contains(hit))) return JSON.stringify(null);
+    return JSON.stringify({ x, y });
   };
   window.__rvHoverBefore = (i) => { hov[i].b = HS(hov[i].e); hov[i].pb = { '::before': PS(hov[i].e, '::before'), '::after': PS(hov[i].e, '::after') }; hov[i].kids = kidsOf(hov[i].e); return 'ok'; };
   window.__rvHoverAfter = (i) => {
@@ -904,13 +918,20 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         try:
             targets = json.loads(cdp.js("window.__rvHoverTargets()"))
             for t in targets:
+                aim = json.loads(cdp.js(f"window.__rvHoverAim({t['i']})"))
+                if not aim:
+                    continue
                 cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
                 time.sleep(0.25)
                 cdp.js(f"window.__rvHoverBefore({t['i']})")
-                cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=t["x"], y=t["y"])
+                cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=aim["x"], y=aim["y"])
                 time.sleep(float(t.get("wait", 450)) / 1000)
                 hovers.append(json.loads(cdp.js(f"window.__rvHoverAfter({t['i']})")))
         except (RuntimeError, TimeoutError, ValueError):
+            pass
+        try:
+            cdp.js("window.scrollTo({ top: 0, behavior: 'instant' })")
+        except (RuntimeError, TimeoutError):
             pass
         try:
             cdp.call("Emulation.setFocusEmulationEnabled", enabled=True)

@@ -349,6 +349,11 @@ def test_ui_behavior_child_hover():
     assert "anak span.site-ul [5,6 7x8]" in md and "background-size 0% 1px -> 100% 1px" in md and "a.card" in md
 
 
+def test_hover_scrolls_to_targets():
+    js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvHoverAim" in v)
+    assert "behavior: 'instant'" in js and "docH" in js and "kidMs" in js and "box: [Math.round(r.left)" in js
+
+
 def test_mcp_markdown_tools(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
