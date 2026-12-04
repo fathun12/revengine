@@ -1049,6 +1049,11 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             motion_md = motion_md + _drag_scan(cdp, landed, settle)
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             pass
+        mobile_click_md: list[str] = []
+        try:
+            mobile_click_md = _mobile_click_states(cdp, landed, settle)
+        except (RuntimeError, TimeoutError, ValueError, KeyError):
+            mobile_click_md = []
     finally:
         if cdp is not None:
             cdp.close()
@@ -1064,6 +1069,8 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         report.ui_md += "\n".join(click_md) + "\n"
     if motion_md:
         report.ui_md += "\n".join(motion_md) + "\n"
+    if mobile_click_md:
+        report.ui_md += "\n".join(mobile_click_md) + "\n"
     if landed.rstrip("/") != url.rstrip("/"):
         report.source_url = f"{url} (dialihkan ke {landed})"
     report.workdir = WORKSPACE / report.report_id
@@ -1349,7 +1356,7 @@ def _attr_text(raw: str) -> str:
     return ", ".join(f"{k}={v}" for k, v in data.items())[:300]
 
 
-def _click_states(cdp, landed: str, settle: float) -> list[str]:
+def _click_states(cdp, landed: str, settle: float, more: bool = True) -> list[str]:
     def load() -> str:
         cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
         nav = cdp.call("Page.navigate", url=landed)
@@ -1366,7 +1373,8 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
     rows = _repeated(base)
     cands = json.loads(cdp.js(_CLICK_LIST) or "[]")
     try:
-        cands += json.loads(cdp.js(_CLICK_MORE) or "[]")
+        if more:
+            cands += json.loads(cdp.js(_CLICK_MORE) or "[]")
     except (TypeError, ValueError):
         pass
     time.sleep(0.9)
@@ -1453,6 +1461,12 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
     return head + out + [""]
 
 
+def _mobile_click_states(cdp, landed: str, settle: float) -> list[str]:
+    cdp.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
+    out = _click_states(cdp, landed, settle, more=False)
+    return [ln.replace("## Klik terukur 1366x768", "## Klik terukur Mobile 390x844", 1) if ln.startswith("## Klik terukur 1366x768") else ln for ln in out]
+
+
 AI_HEADER = """# Tugas: buat ulang website ini persis
 
 Di bawah ini hasil scan UI sebuah website: pohon elemen (selector [x,y lebarxtinggi] lalu properti), variabel CSS, keyframes, tampilan desktop 1366x768 dan mobile 390x844, beda mode gelap, reveal saat gulir, hover, dan hasil klik.
@@ -1473,6 +1487,7 @@ Aturan:
 13. Baris "ikut gerak x sama" memuat elemen yang bergerak sama persis di sumbu x dengan baris di atasnya (ukuran dan y-nya tertulis): bangun sebagai anak atau saudara elemen itu, bukan lintasan terpisah. Blok "teks berubah" dan "teks yang berubah" memuat isi teks tiap waktu (ketikan, hitungan angka, acak huruf): tiru urutan dan lamanya.
 14. Baris "atribut tombol sebelum klik" memuat atribut tombol saat halaman baru dimuat (misalnya aria-pressed=true berarti mode itu sudah aktif sejak awal). Blok "(setelah klik saudara ...)" adalah klik pada tombol itu setelah mode lain dipilih: pakai untuk transisi masuk ke mode tersebut.
 15. Bagian "Hover item menu" memuat gerak dan perubahan teks tiap item menu saat kursor masuk dan keluar (misalnya ScrambleText: huruf diacak lalu kembali): tiru urutan teks dan lamanya.
+16. Bagian "Klik terukur Mobile 390x844" memuat hasil klik tombol pada layar ponsel (16 tombol pertama): bangun menu, modal, dan tab versi mobile dengan perubahan yang sama. Layar sentuh tidak punya hover, jadi tidak ada bagian hover mobile.
 
 """
 

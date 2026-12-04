@@ -205,6 +205,22 @@ def test_click_states_notes_missing_neighbor(monkeypatch):
     assert "(tidak ada tombol tetangga)" in text
 
 
+def test_mobile_click_states_uses_mobile_metrics_and_first_page_only(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+    calls = []
+
+    class Rec(Fake):
+        def call(self, method, **kw):
+            calls.append((method, kw))
+            return super().call(method, **kw)
+
+    text = "\n".join(webui._mobile_click_states(Rec(), "https://x.test/", 0))
+    assert any(m == "Emulation.setDeviceMetricsOverride" and kw.get("mobile") is True and kw.get("width") == 390 for m, kw in calls)
+    assert "## Klik terukur Mobile 390x844" in text
+    assert "## Klik terukur 1366x768" not in text
+    assert text.count('### button.menu "Menu"') == 1
+
+
 def test_click_states_pressed_button_retried_even_with_tree_diff(monkeypatch):
     monkeypatch.setattr(webui.time, "sleep", lambda s: None)
 
