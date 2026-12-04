@@ -81,3 +81,17 @@ def test_click_states_drops_idle_drift(monkeypatch):
     text = "\n".join(_click_states(Drift(), "https://x.test/", 0))
     assert "div.noise" not in text
     assert "div#panel" in text
+
+
+def test_click_states_reports_scroll_left(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+
+    class Scroll(Fake):
+        def js(self, code):
+            if "scrollLeft" in code:
+                return '["ul.track 240"]' if self.clicked else "[]"
+            return super().js(code)
+
+    text = "\n".join(_click_states(Scroll(), "https://x.test/", 0))
+    assert "scrollLeft [] -> " in text.replace("'", "") or "scrollLeft" in text
+    assert "ul.track 240" in text

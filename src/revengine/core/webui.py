@@ -1265,6 +1265,9 @@ _CLICK_LIST = _CLICK_SEL + r"""
 })()"""
 
 
+_SCROLLS = r"""(() => JSON.stringify([...document.querySelectorAll('*')].filter((e) => e.scrollLeft > 0).slice(0, 10).map((e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + '.' + String(e.className).trim().split(/\s+/).slice(0, 2).join('.') + ' ' + Math.round(e.scrollLeft))))()"""
+
+
 def _click_states(cdp, landed: str, settle: float) -> list[str]:
     def load() -> str:
         cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
@@ -1284,13 +1287,20 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
     out: list[str] = []
     for i, c in enumerate(cands):
         try:
-            before = load()
+            load()
+            cdp.js(_CLICK_SEL + "  all[" + str(i) + "].scrollIntoView({block: 'center'}); return 'ok';\n})()")
+            time.sleep(1.2)
+            before = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
+            s0 = cdp.js(_SCROLLS)
             cdp.js(_CLICK_SEL + "  all[" + str(i) + "].click(); return 'ok';\n})()")
-            time.sleep(0.9)
+            time.sleep(1.2)
             after = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
+            s1 = cdp.js(_SCROLLS)
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             continue
         diff = _dark_diff(before, after, 25, drift)
+        if s0 != s1:
+            diff.append(f"scrollLeft {s0} -> {s1}")
         out.append(f"### {c.get('sel')} \"{c.get('text')}\"")
         if diff:
             out += ["```"] + [ln[:200] for ln in diff] + ["```"]
