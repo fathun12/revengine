@@ -1334,6 +1334,8 @@ Aturan:
 2. Kerjakan bertahap: kerangka dan variabel CSS dulu, lalu satu section per langkah, lalu animasi dan interaksi, lalu mobile dan mode gelap.
 3. Gambar: pakai URL src yang tertulis. Teks isi: ambil dari bagian "Teks isi halaman" di akhir.
 4. Kalau ada nilai yang tidak ada di data, tanyakan dulu, jangan karang.
+5. Baris "... +N sejenis: selector" berarti ada N elemen lagi dengan selector dan gaya identik. Ulangi komponen yang sama sebanyak itu. Isinya (teks, gambar) ambil dari bagian "Teks isi halaman".
+6. Data TIDAK memuat: isi path SVG (hanya viewBox), file font berlisensi (hanya nama), URL latar-gambar (tertulis "url"), dan isi widget pihak ketiga (elemen kosong). Untuk itu pakai pengganti sederhana dan beri tahu apa yang kamu ganti.
 
 """
 
