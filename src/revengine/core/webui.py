@@ -1293,7 +1293,7 @@ _CLICK_SEL = r"""(() => {
   }
 """
 _CLICK_LIST = _CLICK_SEL + r"""
-  return JSON.stringify(all.slice(0, 12).map((e) => ({
+  return JSON.stringify(all.slice(0, 16).map((e) => ({
     sel: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : ''),
     text: (e.textContent || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 40)
   })));
@@ -1301,6 +1301,15 @@ _CLICK_LIST = _CLICK_SEL + r"""
 
 
 _SCROLLS = r"""(() => JSON.stringify([...document.querySelectorAll('*')].filter((e) => e.scrollLeft > 0).slice(0, 10).map((e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + '.' + String(e.className).trim().split(/\s+/).slice(0, 2).join('.') + ' ' + Math.round(e.scrollLeft))))()"""
+
+
+_MOUNT = r"""(async () => {
+  const h = Math.max(document.documentElement.scrollHeight, innerHeight);
+  for (let y = 0, n = 0; y < h && n < 40; y += Math.round(innerHeight * 0.8), n++) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); }
+  window.scrollTo(0, 0);
+  await new Promise((r) => setTimeout(r, 400));
+  return 'ok';
+})()"""
 
 
 def _click_states(cdp, landed: str, settle: float) -> list[str]:
@@ -1312,6 +1321,7 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
         cdp.wait("Page.loadEventFired", LOAD_TIMEOUT)
         time.sleep(settle + 1.0)
         cdp.js(DEFS)
+        cdp.js(_MOUNT)
         return json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
 
     base = load()
@@ -1339,17 +1349,20 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             continue
         noisy = {ln.strip().split(" [", 1)[0] for ln in local} | rows
-        diff = [ln for ln in _dark_diff(before, after, 400, local) if ln.strip().split(" [", 1)[0] not in noisy][:25]
+        diff = [ln for ln in _dark_diff(before, after, 400, local) if ln.strip().split(" [", 1)[0] not in noisy][:60]
         if s0 != s1:
             diff.append(f"scrollLeft {s0} -> {s1}")
         results.append((c, diff))
+    def rk(ln: str) -> str:
+        return re.sub(r"\[-?\d+,-?\d+ \d+x\d+\]", "[]", re.sub(r"\s\"[^\"]*\"$", "", ln.strip()))
+
     freq: dict[str, int] = {}
     for _, d in results:
-        for k in {ln.strip().split(" [", 1)[0] for ln in d if not ln.startswith("scrollLeft")}:
+        for k in {rk(ln) for ln in d if not ln.startswith("scrollLeft")}:
             freq[k] = freq.get(k, 0) + 1
     common = {k for k, v in freq.items() if len(results) >= 4 and v >= max(4, len(results) // 3)}
     for c, d in results:
-        d = [ln for ln in d if ln.startswith("scrollLeft") or ln.strip().split(" [", 1)[0] not in common][:25]
+        d = [ln for ln in d if ln.startswith("scrollLeft") or rk(ln) not in common][:60]
         out.append(f"### {c.get('sel')} \"{c.get('text')}\"")
         if d:
             out += ["```"] + [ln[:200] for ln in d] + ["```"]
@@ -1375,6 +1388,7 @@ Aturan:
 7. Data TIDAK memuat: file font berlisensi (hanya nama) dan isi widget pihak ketiga (elemen kosong). Untuk itu pakai pengganti sederhana dan beri tahu apa yang kamu ganti.
 8. Di bagian "Hover terukur", baris "anak" adalah elemen di dalam kartu atau pembungkus yang ikut berubah saat elemen itu di-hover, misalnya overlay yang muncul.
 9. Bagian "Desktop setelah digulir" memuat elemen yang baru dipasang situs saat digulir; bangun juga elemen itu. Baris "N variasi lain selama gulir" berarti gaya elemen itu terus berubah karena JavaScript: tiru dengan animasi yang memakai nilai-nilai yang tertulis.
+10. Di "Klik terukur", baris sesudah klik tombol mode (misalnya Coverflow, Ring, Grid) adalah posisi AKHIR tiap item pada mode itu. Bangun perpindahan antar mode dengan menganimasikan transform tiap item dari posisi mode lama ke posisi mode baru. Durasi dan lengkung geraknya tidak terukur: pakai transisi pegas yang halus dan sebutkan bahwa nilai itu pengganti.
 
 """
 

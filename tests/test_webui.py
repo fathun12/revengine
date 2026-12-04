@@ -160,6 +160,11 @@ def test_scroll_new_lazy_and_folded():
     assert any("li.g: 3 variasi lain" in ln for ln in out)
 
 
+def test_click_mounts_lazy_content_and_takes_16():
+    assert "all.slice(0, 16)" in webui._CLICK_LIST and "scrollTo(0, y)" in webui._MOUNT
+    assert "posisi AKHIR" in webui.AI_HEADER
+
+
 def test_repeated_rows_only_classed():
     base = "  div.card [0,0 1x1]\n  div.card [0,2 1x1]\n  svg [0,0 1x1]\n  svg [0,3 1x1]\n  div.once [0,0 1x1]"
     assert webui._repeated(base) == {"div.card"}
