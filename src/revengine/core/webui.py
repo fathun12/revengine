@@ -943,8 +943,13 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         marks = {0, count // 2, count - 1}
         steps: list[dict] = []
         shots: dict[str, bytes] = {}
+        scroll_trees: list[str] = []
         for i, y in enumerate(ys):
             steps.append(json.loads(cdp.js(f"window.__rvStep({y})")))
+            try:
+                scroll_trees.append(json.loads(cdp.js("window.__rvUiTree()")).get("tree", ""))
+            except (RuntimeError, TimeoutError, ValueError):
+                pass
             if i in marks:
                 shots[f"{i + 1:02d}-y{y}.png"] = _shot(cdp)
         final = json.loads(cdp.js("window.__rvFinal()"))
@@ -1043,6 +1048,9 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
     report = build_report(url, prep, steps, final, sorted(shots), hovers, structure=structure, mobile=mobile)
     report.markdown = markdown_text
     report.ui_md = _ui_markdown(url, prep, ui_tree, (mobile or {}).get("tree", ""), final, hovers, dark_diff)
+    scroll_new = _scroll_new(ui_tree, scroll_trees)
+    if scroll_new:
+        report.ui_md += "\n".join(["", "## Desktop setelah digulir (baris yang baru muncul atau berubah saat halaman digulir: elemen yang dipasang belakangan dan animasi JavaScript)", "```"] + scroll_new + ["```", ""]) + "\n"
     if click_md:
         report.ui_md += "\n".join(click_md) + "\n"
     if landed.rstrip("/") != url.rstrip("/"):
@@ -1307,6 +1315,7 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
         return json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
 
     base = load()
+    rows = _repeated(base)
     cands = json.loads(cdp.js(_CLICK_LIST) or "[]")
     time.sleep(0.9)
     idle = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
@@ -1329,7 +1338,7 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
             s1 = cdp.js(_SCROLLS)
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             continue
-        noisy = {ln.strip().split(" [", 1)[0] for ln in local}
+        noisy = {ln.strip().split(" [", 1)[0] for ln in local} | rows
         diff = [ln for ln in _dark_diff(before, after, 400, local) if ln.strip().split(" [", 1)[0] not in noisy][:25]
         if s0 != s1:
             diff.append(f"scrollLeft {s0} -> {s1}")
@@ -1365,6 +1374,7 @@ Aturan:
 6. Baris svg memuat viewBox, fill, dan path (atribut d). Pakai path itu apa adanya untuk logo dan ikon. "(terpotong)" berarti path tidak lengkap. "path sama dengan svg [x,y ...]" berarti ikonnya sama dengan svg di kotak itu. latar-gambar memuat URL aslinya; url(data:) berarti gambar tertanam yang tidak disalin.
 7. Data TIDAK memuat: file font berlisensi (hanya nama) dan isi widget pihak ketiga (elemen kosong). Untuk itu pakai pengganti sederhana dan beri tahu apa yang kamu ganti.
 8. Di bagian "Hover terukur", baris "anak" adalah elemen di dalam kartu atau pembungkus yang ikut berubah saat elemen itu di-hover, misalnya overlay yang muncul.
+9. Bagian "Desktop setelah digulir" memuat elemen yang baru dipasang situs saat digulir; bangun juga elemen itu. Baris "N variasi lain selama gulir" berarti gaya elemen itu terus berubah karena JavaScript: tiru dengan animasi yang memakai nilai-nilai yang tertulis.
 
 """
 
@@ -1415,6 +1425,41 @@ def ui_stats(folder) -> str:
     g = counts.get
     return (f"Desktop {g('Desktop', 0)} elemen | Mobile {g('Mobile', 0)} | mode gelap {g('Mode', 0)} baris beda | "
             f"reveal {g('Reveal', 0)} | hover {g('Hover', 0)} | klik {g('Klik', 0)} | svg {svg} | visibility hidden {hidden}")
+
+
+def _repeated(tree: str) -> set[str]:
+    """Selectors (with a class) that appear on two or more tree rows: list content such as cards, not one-off UI."""
+    rows: dict[str, int] = {}
+    for ln in tree.splitlines():
+        s = ln.strip().split(" [", 1)[0]
+        if "." in s:
+            rows[s] = rows.get(s, 0) + 1
+    return {s for s, n in rows.items() if n >= 2}
+
+
+def _scroll_new(base: str, trees: list[str], limit: int = 400) -> list[str]:
+    """Tree rows that only show up while scrolling (late-mounted content, JavaScript-driven motion); a selector with more than 3 variants is folded."""
+    def key(ln: str) -> str:
+        ln = re.sub(r"\s\"[^\"]*\"$", "", ln.rstrip())
+        return re.sub(r"\[-?\d+,-?\d+ \d+x\d+\]|\[\d+x\d+\]", "[]", ln)
+
+    seen = {key(ln) for ln in base.splitlines()}
+    out: list[str] = []
+    variants: dict[str, int] = {}
+    for tree in trees:
+        for ln in tree.splitlines():
+            k = key(ln)
+            if k in seen:
+                continue
+            seen.add(k)
+            s = ln.strip().split(" [", 1)[0]
+            variants[s] = variants.get(s, 0) + 1
+            if variants[s] <= 3:
+                out.append(ln)
+    if len(out) > limit:
+        out = out[:limit] + [f"... +{len(out) - limit} baris lainnya"]
+    out += [f"... {s}: {n - 3} variasi lain selama gulir (gaya berubah terus, kemungkinan animasi JavaScript)" for s, n in variants.items() if n > 3]
+    return out
 
 
 def _dark_diff(light: str, dark: str, limit: int = 400, ignore: tuple = ()) -> list[str]:

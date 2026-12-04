@@ -148,3 +148,18 @@ def test_defs_svg_path_bg_url_hover_scope():
 
 def test_ai_header_explains_svg_path():
     assert "atribut d" in webui.AI_HEADER and "isi path SVG (hanya viewBox)" not in webui.AI_HEADER
+
+
+def test_scroll_new_lazy_and_folded():
+    base = "body [1x1]\n  div.a [0,0 10x10]"
+    t1 = "body [1x1]\n  div.a [0,0 10x10]\n  div.demo [0,5 10x10]\n  li.g [0,0 1x1] transform matrix(1, 0, 0, 1, 1, 0)"
+    trees = [t1] + [f"body [1x1]\n  li.g [0,0 1x1] transform matrix(1, 0, 0, 1, {n}, 0)" for n in range(2, 7)]
+    out = webui._scroll_new(base, trees)
+    assert any("div.demo" in ln for ln in out)
+    assert sum("li.g [" in ln for ln in out) == 3
+    assert any("li.g: 3 variasi lain" in ln for ln in out)
+
+
+def test_repeated_rows_only_classed():
+    base = "  div.card [0,0 1x1]\n  div.card [0,2 1x1]\n  svg [0,0 1x1]\n  svg [0,3 1x1]\n  div.once [0,0 1x1]"
+    assert webui._repeated(base) == {"div.card"}
