@@ -344,7 +344,7 @@ DEFS = r"""
         if (c.textTransform !== 'none' && c.textTransform !== pc.textTransform) f.push(c.textTransform);
         if (f.length) o.push('teks ' + f.join(' '));
       }
-      if (c.transitionDuration.split(',').some((v) => parseFloat(v) > 0)) o.push('transisi ' + short(c.transitionProperty, 50) + ' ' + short(c.transitionDuration, 30) + ' ' + short(c.transitionTimingFunction, 50) + (c.transitionDelay.split(',').some((v) => parseFloat(v) > 0) ? ' tunda ' + c.transitionDelay : ''));
+      if (c.transitionDuration.split(',').some((v) => parseFloat(v) > 0)) o.push('transisi ' + short(c.transitionProperty, 200) + ' ' + short(c.transitionDuration, 100) + ' ' + short(c.transitionTimingFunction, 200) + (c.transitionDelay.split(',').some((v) => parseFloat(v) > 0) ? ' tunda ' + c.transitionDelay : ''));
       if (c.animationName !== 'none') o.push('animasi ' + c.animationName + ' ' + c.animationDuration + ' ' + c.animationTimingFunction + ' x' + c.animationIterationCount + (c.animationDelay !== '0s' ? ' tunda ' + c.animationDelay : '') + (c.animationTimeline && c.animationTimeline !== 'auto' ? ' timeline ' + c.animationTimeline : ''));
       return o;
     };
