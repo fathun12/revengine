@@ -941,6 +941,14 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         count = min(MAX_STEPS, math.ceil(max_y / (vh * 0.7)) + 1) if max_y else 1
         ys = [min(int(i * vh * 0.7), max_y) for i in range(count)]
         marks = {0, count // 2, count - 1}
+        screen = os.environ.get("REVENGINE_UI_LAYAR", "").strip()
+        target = None
+        if screen:
+            target = _screen_target(cdp, screen, max_y)
+            if target is None:
+                raise ValueError("REVENGINE_UI_LAYAR tidak dikenali: isi footer, atas, y:<angka>, atau teks:<kata di layar itu>")
+            ys = sorted({0, target})
+            marks = {0, len(ys) - 1}
         steps: list[dict] = []
         shots: dict[str, bytes] = {}
         scroll_trees: list[str] = []
@@ -960,7 +968,7 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         hovers: list[dict] = []
         try:
             targets = json.loads(cdp.js("window.__rvHoverTargets()"))
-            for t in targets:
+            for t in ([] if target is not None else targets):
                 aim = json.loads(cdp.js(f"window.__rvHoverAim({t['i']})"))
                 if not aim:
                     continue
@@ -982,7 +990,7 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             pass
         try:
             cdp.js("window.__rvTabReset()")
-            for _ in range(20):
+            for _ in range(0 if target is not None else 20):
                 for kind in ("keyDown", "keyUp"):
                     cdp.call("Input.dispatchKeyEvent", type=kind, key="Tab", code="Tab", windowsVirtualKeyCode=9)
                 time.sleep(0.25)
@@ -994,6 +1002,8 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             pass
         mobile = None
         try:
+            if target is not None:
+                raise ValueError("layar tunggal")
             cdp.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=True)
             cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
             nav = cdp.call("Page.navigate", url=landed)
@@ -1018,6 +1028,8 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             mobile = None
         dark_diff = None
         try:
+            if target is not None:
+                raise ValueError("layar tunggal")
             cdp.call("Emulation.setDeviceMetricsOverride", width=1366, height=768, deviceScaleFactor=1, mobile=False)
             schemes = []
             for scheme in ("light", "dark"):
@@ -1036,22 +1048,29 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             dark_diff = None
         click_md: list[str] = []
         try:
+            if target is not None:
+                raise ValueError("layar tunggal")
             cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "light"}])
             click_md = _click_states(cdp, landed, settle)
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             click_md = []
         motion_md: list[str] = []
         try:
-            motion_md = _motion_scan(cdp, landed, settle)
+            if target is not None:
+                motion_md = _screen_scan(cdp, landed, settle, target)
+            else:
+                motion_md = _motion_scan(cdp, landed, settle)
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             motion_md = []
         try:
-            motion_md = motion_md + _drag_scan(cdp, landed, settle)
+            if target is None:
+                motion_md = motion_md + _drag_scan(cdp, landed, settle)
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             pass
         mobile_click_md: list[str] = []
         try:
-            mobile_click_md = _mobile_click_states(cdp, landed, settle)
+            if target is None:
+                mobile_click_md = _mobile_click_states(cdp, landed, settle)
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             mobile_click_md = []
     finally:
@@ -1061,8 +1080,11 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         shutil.rmtree(profile, ignore_errors=True)
     report = build_report(url, prep, steps, final, sorted(shots), hovers, structure=structure, mobile=mobile)
     report.markdown = markdown_text
-    report.ui_md = _ui_markdown(url, prep, ui_tree, (mobile or {}).get("tree", ""), final, hovers, dark_diff)
     scroll_new = _scroll_new(ui_tree, scroll_trees)
+    if target is not None:
+        ui_tree = _tree_window(ui_tree, target, target + vh)
+        scroll_new = _tree_window("\n".join(scroll_new), target, target + vh).splitlines()
+    report.ui_md = _ui_markdown(url, prep, ui_tree, (mobile or {}).get("tree", ""), final, hovers, dark_diff)
     if scroll_new:
         report.ui_md += "\n".join(["", "## Desktop setelah digulir (baris yang baru muncul atau berubah saat halaman digulir: elemen yang dipasang belakangan dan animasi JavaScript)", "```"] + scroll_new + ["```", ""]) + "\n"
     if click_md:
@@ -1489,6 +1511,7 @@ Aturan:
 15. Bagian "Hover item menu" memuat gerak dan perubahan teks tiap item menu saat kursor masuk dan keluar (misalnya ScrambleText: huruf diacak lalu kembali): tiru urutan teks dan lamanya.
 16. Bagian "Klik terukur Mobile 390x844" memuat hasil klik tombol pada layar ponsel (16 tombol pertama): bangun menu, modal, dan tab versi mobile dengan perubahan yang sama. Layar sentuh tidak punya hover, jadi tidak ada bagian hover mobile.
 17. Di baris gerak, ukuran LxT hanya ditulis di sampel pertama dan di sampel yang ukurannya berubah; sampel tanpa ukuran memakai ukuran sampel sebelumnya dalam baris itu.
+18. Bagian "Layar tunggal" berarti hanya satu layar halaman yang diukur: pohon sudah dipotong ke elemen di layar itu, dan gerak dicatat mulai saat layar itu dicapai lewat lompatan gulir (animasi masuk atau reveal). Bagian lain halaman, mobile, dan mode gelap sengaja tidak ada: jangan dikarang.
 
 """
 
@@ -2083,6 +2106,87 @@ def _menu_hover(cdp, v: int, max_y: int) -> list[str]:
     if not out:
         return []
     return ["", "## Hover item menu (daftar ul/ol ber-class scramble; kursor masuk 1,9 dtk lalu keluar 1,5 dtk)"] + out + [""]
+
+
+def _screen_target(cdp, screen: str, max_y: int):
+    s = screen.strip().lower()
+    if s == "atas":
+        return 0
+    if s == "footer":
+        return max_y
+    if s.startswith("y:") and s[2:].strip().isdigit():
+        return min(int(s[2:].strip()), max_y)
+    if s.startswith("teks:") and screen.strip()[5:].strip():
+        term = json.dumps(screen.strip()[5:].strip().lower())
+        try:
+            top = float(cdp.js("(() => { const t = " + term + "; const e = Array.from(document.body.querySelectorAll('*')).find((x) => !x.firstElementChild && (x.textContent || '').toLowerCase().includes(t)); return e ? Math.round(e.getBoundingClientRect().top + scrollY) : -1; })()"))
+        except (RuntimeError, TimeoutError, ValueError, TypeError):
+            return None
+        return None if top < 0 else min(max(int(top) - 100, 0), max_y)
+    return None
+
+
+def _tree_window(text: str, y0: int, y1: int) -> str:
+    out: list[str] = []
+    for line in text.split("\n"):
+        p = _tree_parts(line)
+        if p is None:
+            out.append(line)
+            continue
+        try:
+            top = int(p[2].split(",")[1])
+            h = int(p[3].split("x")[1])
+        except (ValueError, IndexError):
+            out.append(line)
+            continue
+        if top < y1 and top + h > y0:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _screen_scan(cdp, landed: str, settle: float, y: int) -> list[str]:
+    cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
+    nav = cdp.call("Page.navigate", url=landed)
+    if nav.get("errorText"):
+        raise ValueError(nav["errorText"])
+    cdp.wait("Page.loadEventFired", LOAD_TIMEOUT)
+    time.sleep(settle + 1.0)
+    cdp.js(DEFS)
+    cdp.js(_MOUNT)
+    cdp.js(_MOTION)
+    meta = json.loads(cdp.js("JSON.stringify({v: innerHeight, w: innerWidth})"))
+    v, w = max(int(meta["v"]), 1), max(int(meta["w"]), 1)
+    cdp.js("window.scrollTo({top: " + str(max(y - v, 0)) + ", behavior: 'instant'})")
+    cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
+    time.sleep(1.0)
+    cdp.js("(window.scrollTo({top: " + str(y) + ", behavior: 'instant'}), window.__rvMotionStart(2600, 100))")
+    time.sleep(3.0)
+    idle = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+    idle_txt = _text_lines(cdp.js("window.__rvTextEnd()"))
+    move: list[str] = []
+    move_txt: list[str] = []
+    for row, fy in enumerate((v // 2, v // 4, v * 3 // 4)):
+        cdp.js("window.__rvMotionStart(1900, 100)")
+        for k in range(2, 11):
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=w * k // 12, y=fy)
+            time.sleep(0.15)
+        time.sleep(0.5)
+        lines = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+        if row == 0:
+            move = lines
+        move_txt += [ln for ln in _text_lines(cdp.js("window.__rvTextEnd()")) if ln not in move_txt]
+    out = ["", f"## Layar tunggal y={y} (1366x768; mode layar tunggal: hanya layar ini yang diukur, pohon di atas dipotong ke baris yang menyentuh layar ini; mobile, mode gelap, dan klik tidak diukur)"]
+    if idle:
+        out += ["gerak sejak layar ini dicapai lewat lompatan gulir (animasi masuk atau reveal, lalu gerak sendiri; cuplikan tiap 100 ms selama 2,6 dtk):", "```"] + idle + ["```"]
+    if idle_txt:
+        out += ["teks yang berubah sendiri:", "```"] + idle_txt + ["```"]
+    if move:
+        out += [f"kursor bergerak kiri ke kanan di y={v // 2}, x {w * 2 // 12} sampai {w * 10 // 12}, 150 ms per langkah:", "```"] + move + ["```"]
+    if move_txt:
+        out += [f"teks yang berubah saat kursor menyapu di y={v // 4}, {v // 2}, {v * 3 // 4}:", "```"] + move_txt[:8] + ["```"]
+    if not (idle or idle_txt or move or move_txt):
+        out.append("tanpa gerak dan tanpa perubahan teks")
+    return out + [""]
 
 
 def _motion_scan(cdp, landed: str, settle: float) -> list[str]:
