@@ -73,7 +73,7 @@ def test_screen_scan_scrolls_slowly_and_records_second_block(monkeypatch):
     monkeypatch.setattr(webui.time, "sleep", lambda s: None)
     c = _Cdp({
         "JSON.stringify({v: innerHeight": json.dumps({"v": 768, "w": 1366}),
-        "__rvMotionEnd": json.dumps([{"n": "div.f", "d": 1, "r": [[0, 1, 2, 3, 4, 0, ""], [100, 1, 2, 3, 4, 1, ""]]}]),
+        "__rvMotionEnd": json.dumps([{"n": "div.f", "d": 1, "r": [[0, 1, 12100, 3, 4, 0, ""], [100, 1, 12100, 3, 4, 1, ""]]}]),
         "__rvTextEnd": "[]",
     })
     text = "\n".join(webui._screen_scan(c, "http://x/", 0.0, 12000))
@@ -95,3 +95,13 @@ def test_motion_js_drops_viewport_fixed_elements_in_doc_mode():
     assert "vsig" in webui._MOTION
     assert "__rvScrollLog" in webui._MOTION
     assert "(!sc || vn > 1)" in webui._MOTION
+
+
+def test_in_window_keeps_only_elements_touching_the_window():
+    items = [
+        {"n": "a", "d": 1, "r": [[0, 0, 6700, 10, 70, 1, ""], [100, 0, 6800, 10, 70, 1, ""]]},
+        {"n": "b", "d": 1, "r": [[0, 0, 8564, 10, 296, 0, ""], [100, 0, 8445, 10, 296, 1, ""]]},
+    ]
+    out = json.loads(webui._in_window(json.dumps(items), 7831, 8599))
+    assert [i["n"] for i in out] == ["b"]
+    assert webui._in_window("bukan json", 0, 10) == "[]"

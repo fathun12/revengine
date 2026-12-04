@@ -1512,7 +1512,7 @@ Aturan:
 16. Bagian "Klik terukur Mobile 390x844" memuat hasil klik tombol pada layar ponsel (16 tombol pertama): bangun menu, modal, dan tab versi mobile dengan perubahan yang sama. Layar sentuh tidak punya hover, jadi tidak ada bagian hover mobile.
 17. Di baris gerak, ukuran LxT hanya ditulis di sampel pertama dan di sampel yang ukurannya berubah; sampel tanpa ukuran memakai ukuran sampel sebelumnya dalam baris itu.
 18. Bagian "Layar tunggal" berarti hanya satu layar halaman yang diukur: pohon sudah dipotong ke elemen di layar itu, dan gerak dicatat mulai saat layar itu dicapai lewat lompatan gulir (animasi masuk atau reveal). Bagian lain halaman, mobile, dan mode gelap sengaja tidak ada: jangan dikarang.
-19. Blok "gerak saat digulir pelan" di bagian Layar tunggal adalah gerak elemen yang BERGERAK SENDIRI (bukan sekadar ikut tergulir) saat halaman dimuat ulang lalu digulir pelan ke layar itu; y di baris adalah posisi di dokumen. Baris "posisi gulir sebenarnya" memetakan waktu ke scrollY: pakai untuk menentukan pada posisi gulir berapa reveal mulai dan apakah geraknya terikat gulir atau berbasis waktu.
+19. Blok "gerak saat digulir pelan" di bagian Layar tunggal adalah gerak elemen yang BERGERAK SENDIRI (bukan sekadar ikut tergulir) saat halaman dimuat ulang lalu digulir pelan ke layar itu, dan hanya yang posisinya menyentuh layar itu; y di baris adalah posisi di dokumen. Baris "posisi gulir sebenarnya" memetakan waktu ke scrollY: pakai untuk menentukan pada posisi gulir berapa reveal mulai dan apakah geraknya terikat gulir atau berbasis waktu.
 
 """
 
@@ -2126,6 +2126,18 @@ def _load_page(cdp, landed: str, settle: float) -> None:
     cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
 
 
+def _in_window(raw, y0: int, y1: int) -> str:
+    """Keep only moving elements whose document position overlaps the window [y0, y1)."""
+    try:
+        items = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return "[]"
+    if not isinstance(items, list):
+        return "[]"
+    keep = [it for it in items if isinstance(it, dict) and any(r[2] < y1 and r[2] + r[4] > y0 for r in it.get("r", []))]
+    return json.dumps(keep)
+
+
 def _scroll_log(raw, samples: int = 8) -> str:
     try:
         rows = json.loads(raw or "[]")
@@ -2204,7 +2216,7 @@ def _screen_scan(cdp, landed: str, settle: float, y: int) -> list[str]:
         steps = math.ceil((y - start) / 24)
         cdp.js("(function () { window.__rvDocY = true; window.__rvScrollLog = []; window.__rvMotionStart(" + str(steps * 50 + 1000) + ", 100); var s = " + str(start) + ", id = setInterval(function () { s = Math.min(s + 24, " + str(y) + "); window.scrollTo({top: s, behavior: 'instant'}); if (s >= " + str(y) + ") clearInterval(id); }, 50); return 'ok'; })()")
         time.sleep(steps * 0.05 + 1.4)
-        slow = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+        slow = _motion_lines(_in_window(cdp.js("window.__rvMotionEnd()"), y, y + v))
         slow_txt = _text_lines(cdp.js("window.__rvTextEnd()"))
         slow_log = _scroll_log(cdp.js("JSON.stringify(window.__rvScrollLog || [])"))
         cdp.js("window.__rvDocY = false")
@@ -2226,7 +2238,7 @@ def _screen_scan(cdp, landed: str, settle: float, y: int) -> list[str]:
     if idle_txt:
         out += ["teks yang berubah sendiri:", "```"] + idle_txt + ["```"]
     if slow:
-        out += [f"gerak saat digulir pelan ke layar ini (halaman dimuat ulang; gulir 24 px per 50 ms dari y={start}; y di baris = posisi di dokumen, jadi elemen yang hanya ikut tergulir tidak ditulis):", "```"] + slow + ["```"]
+        out += [f"gerak saat digulir pelan ke layar ini (halaman dimuat ulang; gulir 24 px per 50 ms dari y={start}; y di baris = posisi di dokumen, jadi elemen yang hanya ikut tergulir tidak ditulis; hanya elemen yang menyentuh layar ini):", "```"] + slow + ["```"]
         if slow_log:
             out.append("posisi gulir sebenarnya (waktu ms: scrollY): " + slow_log)
     if slow_txt:
