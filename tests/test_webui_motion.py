@@ -91,3 +91,42 @@ def test_drag_scan_records_drag_and_wheel(monkeypatch):
 def test_drag_scan_no_candidates(monkeypatch):
     monkeypatch.setattr(webui.time, "sleep", lambda s: None)
     assert webui._drag_scan(_Cdp([]), "http://x/", 0.0) == []
+
+
+def test_motion_lines_groups_same_x_followers():
+    li = [[0, 0, 140, 280, 452, 1, ""], [100, 50, 140, 280, 452, 1, ""]]
+    img = [[0, 0, 140, 280, 420, 1, ""], [100, 50, 140, 280, 420, 1, ""]]
+    out = webui._motion_lines(json.dumps([_item("li", li), _item("img", img)]))
+    assert len(out) == 2
+    assert out[0].startswith("li | 0: 0,140 280x452")
+    assert out[1] == "  ikut gerak x sama: img 280x420 y140"
+
+
+def test_motion_lines_easing_linear_and_ease_out():
+    lin = [[t * 100, t * 10, 0, 10, 10, 1, ""] for t in range(11)]
+    out = webui._motion_lines(json.dumps([_item("a", lin)]))
+    assert "sekitar 1000 ms" in out[0] and "0.25/0.50/0.75" in out[0] and out[0].endswith("linear]")
+    eo = [[t * 100, round(100 * (1 - (1 - t / 10) ** 3)), 0, 10, 10, 1, ""] for t in range(11)]
+    out = webui._motion_lines(json.dumps([_item("b", eo)]))
+    assert out[0].endswith("ease-out]")
+
+
+def test_motion_lines_no_easing_for_loop_wrap():
+    xs = [0, 60, 120, -200, -150, -100, -50, 0]
+    rows = [[t * 100, x, 0, 10, 10, 1, ""] for t, x in enumerate(xs)]
+    out = webui._motion_lines(json.dumps([_item("a", rows)]))
+    assert "sekitar" not in out[0]
+
+
+def test_text_lines_series_and_limit():
+    raw = json.dumps([{"n": "span.t", "r": [[0, "a"], [100, "ab"], [200, "abc"]]}])
+    assert webui._text_lines(raw) == ['span.t | 0: "a" | 100: "ab" | 200: "abc"']
+    assert webui._text_lines("bukan json") == []
+    many = json.dumps([{"n": f"s{i}", "r": [[0, "a"], [1, "b"]]} for i in range(10)])
+    out = webui._text_lines(many)
+    assert len(out) == 9 and out[-1] == "... +2 teks lain berubah"
+
+
+def test_click_more_and_text_hook_defined():
+    assert "all.slice(16, 30)" in webui._CLICK_MORE and "all.slice(0, 16)" not in webui._CLICK_MORE
+    assert "__rvTextEnd" in webui._MOTION and "__rvTextData" in webui._MOTION

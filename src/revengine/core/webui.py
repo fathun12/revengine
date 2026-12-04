@@ -1311,6 +1311,9 @@ _CLICK_LIST = _CLICK_SEL + r"""
 })()"""
 
 
+_CLICK_MORE = _CLICK_LIST.replace("all.slice(0, 16)", "all.slice(16, 30)")
+
+
 _SCROLLS = r"""(() => JSON.stringify([...document.querySelectorAll('*')].filter((e) => e.scrollLeft > 0).slice(0, 10).map((e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + '.' + String(e.className).trim().split(/\s+/).slice(0, 2).join('.') + ' ' + Math.round(e.scrollLeft))))()"""
 
 
@@ -1339,6 +1342,10 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
     base = load()
     rows = _repeated(base)
     cands = json.loads(cdp.js(_CLICK_LIST) or "[]")
+    try:
+        cands += json.loads(cdp.js(_CLICK_MORE) or "[]")
+    except (TypeError, ValueError):
+        pass
     time.sleep(0.9)
     idle = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
     drift = tuple(_dark_diff(base, idle, 100000))
@@ -1361,22 +1368,23 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
             s1 = cdp.js(_SCROLLS)
             time.sleep(0.7)
             mo = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+            tx = _text_lines(cdp.js("window.__rvTextEnd()"))
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             continue
         noisy = {ln.strip().split(" [", 1)[0] for ln in local} | rows
         diff = [ln for ln in _dark_diff(before, after, 400, local) if ln.strip().split(" [", 1)[0] not in noisy][:60]
         if s0 != s1:
             diff.append(f"scrollLeft {s0} -> {s1}")
-        results.append((c, diff, mo))
+        results.append((c, diff, mo, tx))
     def rk(ln: str) -> str:
         return re.sub(r"\[-?\d+,-?\d+ \d+x\d+\]", "[]", re.sub(r"\s\"[^\"]*\"$", "", ln.strip()))
 
     freq: dict[str, int] = {}
-    for _, d, _m in results:
+    for _, d, _m, _t in results:
         for k in {rk(ln) for ln in d if not ln.startswith("scrollLeft")}:
             freq[k] = freq.get(k, 0) + 1
     common = {k for k, v in freq.items() if len(results) >= 4 and v >= max(4, len(results) // 3)}
-    for c, d, m in results:
+    for c, d, m, t in results:
         d = [ln for ln in d if ln.startswith("scrollLeft") or rk(ln) not in common][:60]
         out.append(f"### {c.get('sel')} \"{c.get('text')}\"")
         if d:
@@ -1385,6 +1393,8 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
             out.append("tanpa perubahan pohon")
         if m:
             out += ["gerak (waktu ms: x,y LxT, o=opacity, T=translate, S=skala, R=rotasi perkiraan):", "```"] + m + ["```"]
+        if t:
+            out += ["teks berubah (waktu ms: teks):", "```"] + t + ["```"]
     if not out:
         return []
     head = ["", "## Klik terukur 1366x768 (button, role=button, role=tab, summary, aria-expanded/aria-controls; tanpa form dan link; muat ulang tiap klik; hanya baris pohon yang baru atau berubah, posisi dan teks isi diabaikan)"]
@@ -1405,9 +1415,10 @@ Aturan:
 7. Data TIDAK memuat: file font berlisensi (hanya nama) dan isi widget pihak ketiga (elemen kosong). Untuk itu pakai pengganti sederhana dan beri tahu apa yang kamu ganti.
 8. Di bagian "Hover terukur", baris "anak" adalah elemen di dalam kartu atau pembungkus yang ikut berubah saat elemen itu di-hover, misalnya overlay yang muncul.
 9. Bagian "Desktop setelah digulir" memuat elemen yang baru dipasang situs saat digulir; bangun juga elemen itu. Baris "N variasi lain selama gulir" berarti gaya elemen itu terus berubah karena JavaScript: tiru dengan animasi yang memakai nilai-nilai yang tertulis.
-10. Di "Klik terukur", baris sesudah klik tombol mode (misalnya Coverflow, Ring, Grid) adalah posisi AKHIR tiap item pada mode itu. Bangun perpindahan antar mode dengan menganimasikan transform tiap item dari posisi mode lama ke posisi mode baru. Durasi dan lengkung geraknya tidak terukur: pakai transisi pegas yang halus dan sebutkan bahwa nilai itu pengganti.
+10. Di "Klik terukur", baris sesudah klik tombol mode (misalnya Coverflow, Ring, Grid) adalah posisi AKHIR tiap item pada mode itu. Bangun perpindahan antar mode dengan menganimasikan transform tiap item dari posisi mode lama ke posisi mode baru. Durasi dan lengkung gerak ada di ujung baris gerak sebagai "[sekitar N ms, kemajuan 25/50/75%: a/b/c]" (perkiraan dari sampel 100 ms): pakai itu untuk durasi dan cubic-bezier atau pegas. Kalau tidak ada, pakai transisi pegas yang halus dan sebutkan bahwa nilai itu pengganti.
 11. Di baris gerak, nama dengan "+" (misalnya li+img) berarti elemen-elemen itu bergerak identik, dan "xN" berarti N elemen identik. Tiap baris dengan lintasan berbeda adalah elemen berbeda (misalnya kartu galeri ke-1, ke-2, dan seterusnya): beri tiap elemen lintasannya sendiri.
 12. Bagian "Geser dan roda" memuat gerak item carousel atau ticker saat mouse ditekan lalu digeser ke kiri dan saat roda mouse horizontal. Baris "scrollLeft a -> b" adalah jarak gulir aslinya. Bangun carousel dengan drag, snap, dan roda yang menghasilkan perpindahan yang sama; "tanpa gerak" berarti aksi itu tidak mengubah apa pun.
+13. Baris "ikut gerak x sama" memuat elemen yang bergerak sama persis di sumbu x dengan baris di atasnya (ukuran dan y-nya tertulis): bangun sebagai anak atau saudara elemen itu, bukan lintasan terpisah. Blok "teks berubah" dan "teks yang berubah" memuat isi teks tiap waktu (ketikan, hitungan angka, acak huruf): tiru urutan dan lamanya.
 
 """
 
@@ -1485,6 +1496,8 @@ _MOTION = r"""
   }
   window.__rvMotionStart = function (ms, every) {
     var data = new Map();
+    var tdata = new Map();
+    window.__rvTextData = tdata;
     var t0 = performance.now();
     function tick() {
       var t = Math.round(performance.now() - t0), vh = innerHeight, vw = innerWidth;
@@ -1495,6 +1508,14 @@ _MOTION = r"""
         if (el.tagName.toLowerCase() !== 'svg' && el.closest('svg')) continue;
         var r = el.getBoundingClientRect();
         if (r.width < 1 || r.height < 1 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
+        if (!el.firstElementChild && el.tagName.toLowerCase() !== 'svg') {
+          var tx = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+          if (tx) {
+            var te = tdata.get(el);
+            if (!te) { te = {n: nm(el), r: []}; tdata.set(el, te); }
+            if (!te.r.length || te.r[te.r.length - 1][1] !== tx) te.r.push([t, tx]);
+          }
+        }
         var cs = getComputedStyle(el);
         var e = data.get(el);
         if (!e) { e = {n: nm(el), r: []}; data.set(el, e); }
@@ -1522,6 +1543,12 @@ _MOTION = r"""
     });
     out.sort(function (a, b) { return b.d - a.d; });
     return JSON.stringify(out.slice(0, 300));
+  };
+  window.__rvTextEnd = function () {
+    var out = [];
+    (window.__rvTextData || new Map()).forEach(function (e) { if (e.r.length > 1) out.push({n: e.n, r: e.r}); });
+    out.sort(function (a, b) { return b.r.length - a.r.length; });
+    return JSON.stringify(out.slice(0, 40));
   };
   return 'ok';
 })()
@@ -1622,16 +1649,64 @@ def _drag_scan(cdp, landed: str, settle: float) -> list[str]:
     return head + out + [""]
 
 
+def _motion_ease(raw_rows: list) -> str:
+    """Rough duration and progress at 25/50/75 percent of the biggest smooth change in raw 100 ms samples; empty when unclear."""
+    best = None
+    for idx in (1, 2, 3, 4, 5):
+        scale = 100 if idx == 5 else 1
+        vs = [r[idx] * scale for r in raw_rows]
+        rng = max(vs) - min(vs)
+        if rng >= (30 if idx == 5 else 8) and (best is None or rng > best[0]):
+            best = (rng, vs)
+    if best is None:
+        return ""
+    vs = best[1]
+    first = next((k for k, v in enumerate(vs) if v != vs[0]), None)
+    last = next((k for k in range(len(vs) - 1, -1, -1) if vs[k] != vs[-1]), None)
+    if first is None or last is None:
+        return ""
+    lo, hi = max(first - 1, 0), min(last + 1, len(vs) - 1)
+    ts = [r[0] for r in raw_rows[lo:hi + 1]]
+    seg = vs[lo:hi + 1]
+    if len(seg) < 4 or seg[0] == seg[-1]:
+        return ""
+    p = [(v - seg[0]) / (seg[-1] - seg[0]) for v in seg]
+    if min(p) < -0.05 or max(p) > 1.05 or any(b < a - 0.03 for a, b in zip(p, p[1:])):
+        return ""
+    dur = ts[-1] - ts[0]
+    if dur < 150:
+        return ""
+
+    def at(f: float) -> float:
+        t = ts[0] + dur * f
+        for k in range(1, len(ts)):
+            if ts[k] >= t:
+                return p[k - 1] + (p[k] - p[k - 1]) * (t - ts[k - 1]) / ((ts[k] - ts[k - 1]) or 1)
+        return p[-1]
+
+    a, m, b = at(0.25), at(0.5), at(0.75)
+    label = ""
+    if abs(a - 0.25) < 0.08 and abs(b - 0.75) < 0.08:
+        label = ", linear"
+    elif a >= 0.4:
+        label = ", ease-out"
+    elif b <= 0.6:
+        label = ", ease-in"
+    return f" [sekitar {dur} ms, kemajuan 25/50/75%: {a:.2f}/{m:.2f}/{b:.2f}{label}]"
+
+
 def _motion_lines(raw, limit: int = 18, samples: int = 8) -> list[str]:
-    """Moving elements as short time series (t ms, x,y WxH, opacity, transform); elements with the same path share one row, different paths stay separate up to `limit` rows."""
+    """Moving elements as short time series (t ms, x,y WxH, opacity, transform); identical paths share one row, elements that only differ in fixed y and size follow the first one with the same x path."""
     try:
         items = json.loads(raw or "[]")
     except (TypeError, ValueError):
         return []
-    groups: dict[str, dict[str, int]] = {}
+    groups: dict[str, dict] = {}
+    by_x: dict[str, str] = {}
     for it in items:
+        raw_rows = it.get("r", [])
         rows: list = []
-        for r in it.get("r", []):
+        for r in raw_rows:
             if not rows or r[1:] != rows[-1][1:]:
                 rows.append(r)
         if len(rows) > samples:
@@ -1640,19 +1715,57 @@ def _motion_lines(raw, limit: int = 18, samples: int = 8) -> list[str]:
             f"{t}: {x},{y} {w}x{h}" + (f" o{o:g}" if o != 1 else "") + (f" {tr}" if tr else "")
             for t, x, y, w, h, o, tr in rows
         )
-        names = groups.setdefault(cells, {})
         name = it.get("n", "?")
-        names[name] = names.get(name, 0) + 1
+        g = groups.get(cells)
+        if g is not None:
+            g["names"][name] = g["names"].get(name, 0) + 1
+            continue
+        fixed = len({(r[2], r[3], r[4]) for r in rows}) == 1
+        xkey = "|".join(f"{r[0]}:{r[1]}:{r[5]}:{r[6]}" for r in rows)
+        if fixed and xkey in by_x:
+            tag = f"{name} {rows[0][3]}x{rows[0][4]} y{rows[0][2]}"
+            ex = groups[by_x[xkey]]["extra"]
+            ex[tag] = ex.get(tag, 0) + 1
+            continue
+        groups[cells] = {"names": {name: 1}, "extra": {}, "ease": _motion_ease(raw_rows)}
+        if fixed:
+            by_x[xkey] = cells
     out: list[str] = []
     folded: dict[str, int] = {}
-    for i, (cells, names) in enumerate(groups.items()):
+    for i, (cells, g) in enumerate(groups.items()):
         if i >= limit:
-            for s, n in names.items():
+            for s, n in g["names"].items():
                 folded[s] = folded.get(s, 0) + n
             continue
-        label = "+".join(s if n == 1 else f"{s} x{n}" for s, n in names.items())
-        out.append(f"{label} | {cells}")
+        label = "+".join(s if n == 1 else f"{s} x{n}" for s, n in g["names"].items())
+        out.append(f"{label} | {cells}{g['ease']}")
+        if g["extra"]:
+            out.append("  ikut gerak x sama: " + "; ".join(t if n == 1 else f"{t} x{n}" for t, n in g["extra"].items()))
     out += [f"... +{n} {s} bergerak dengan lintasan lain (tidak ditulis)" for s, n in folded.items()]
+    return out
+
+
+def _text_lines(raw, limit: int = 8, samples: int = 10) -> list[str]:
+    """Elements whose text changes over time, as short series (t ms: "text")."""
+    try:
+        items = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    out: list[str] = []
+    extra = 0
+    for it in items:
+        rows = it.get("r", [])
+        if len(rows) > samples:
+            rows = [rows[round(k * (len(rows) - 1) / (samples - 1))] for k in range(samples)]
+        line = f"{it.get('n', '?')} | " + " | ".join(f'{t}: "{s[:40]}"' for t, s in rows)
+        if line in out:
+            continue
+        if len(out) < limit:
+            out.append(line)
+        else:
+            extra += 1
+    if extra:
+        out.append(f"... +{extra} teks lain berubah")
     return out
 
 
@@ -1679,18 +1792,29 @@ def _motion_scan(cdp, landed: str, settle: float) -> list[str]:
         cdp.js("window.__rvMotionStart(1200, 100)")
         time.sleep(1.5)
         idle = _motion_lines(cdp.js("window.__rvMotionEnd()"))
-        cdp.js("window.__rvMotionStart(1900, 100)")
-        for k in range(2, 11):
-            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=w * k // 12, y=v // 2)
-            time.sleep(0.15)
-        time.sleep(0.5)
-        move = _motion_lines(cdp.js("window.__rvMotionEnd()"))
-        if idle or move:
+        idle_txt = _text_lines(cdp.js("window.__rvTextEnd()"))
+        move: list[str] = []
+        move_txt: list[str] = []
+        for row, fy in enumerate((v // 2, v // 4, v * 3 // 4)):
+            cdp.js("window.__rvMotionStart(1900, 100)")
+            for k in range(2, 11):
+                cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=w * k // 12, y=fy)
+                time.sleep(0.15)
+            time.sleep(0.5)
+            lines = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+            if row == 0:
+                move = lines
+            move_txt += [ln for ln in _text_lines(cdp.js("window.__rvTextEnd()")) if ln not in move_txt]
+        if idle or move or idle_txt or move_txt:
             out.append(f"### gulir y={y}")
         if idle:
             out += ["gerak sendiri setelah gulir (animasi masuk, autoplay, ticker):", "```"] + idle + ["```"]
+        if idle_txt:
+            out += ["teks yang berubah sendiri (ketikan, hitungan, acak huruf):", "```"] + idle_txt + ["```"]
         if move:
             out += [f"kursor bergerak kiri ke kanan di y={v // 2}, x {w * 2 // 12} sampai {w * 10 // 12}, 150 ms per langkah:", "```"] + move + ["```"]
+        if move_txt:
+            out += [f"teks yang berubah saat kursor menyapu di y={v // 4}, {v // 2}, {v * 3 // 4}:", "```"] + move_txt[:8] + ["```"]
     if not out:
         return []
     head = ["", "## Gerak terukur 1366x768 (cuplikan tiap 100 ms: waktu ms: x,y LxT, o=opacity, T=translate, S=skala, R=rotasi perkiraan; hanya elemen di layar yang berubah)"]
