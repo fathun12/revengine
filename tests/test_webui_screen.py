@@ -77,8 +77,8 @@ def test_screen_scan_scrolls_slowly_and_records_second_block(monkeypatch):
         "__rvTextEnd": "[]",
     })
     text = "\n".join(webui._screen_scan(c, "http://x/", 0.0, 12000))
-    assert "gerak saat digulir pelan ke layar ini (halaman dimuat ulang; gulir 24 px per 50 ms dari y=11232" in text
-    assert any("setInterval" in s and "var s = 11232" in s and "__rvMotionStart(" in s for s in c.scripts)
+    assert "gerak saat digulir pelan ke layar ini (halaman dimuat ulang; gulir 24 px per 50 ms dari y=10464" in text
+    assert any("setInterval" in s and "var s = 10464" in s and "__rvMotionStart(" in s for s in c.scripts)
     assert any("__rvDocY = true" in s for s in c.scripts)
     assert sum(1 for m, kw in c.calls if m == "Page.navigate") == 2
 
@@ -89,3 +89,9 @@ def test_scroll_log_samples_and_formats():
     assert out.startswith("0: 7000 | ") and out.count(" | ") == 7
     assert webui._scroll_log("[]") == ""
     assert webui._scroll_log("bukan json") == ""
+
+
+def test_motion_js_drops_viewport_fixed_elements_in_doc_mode():
+    assert "vsig" in webui._MOTION
+    assert "__rvScrollLog" in webui._MOTION
+    assert "(!sc || vn > 1)" in webui._MOTION

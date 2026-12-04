@@ -1789,16 +1789,19 @@ _MOTION = r"""
     return 'ok';
   };
   window.__rvMotionEnd = function () {
+    var sc = null;
+    if (window.__rvDocY && window.__rvScrollLog && window.__rvScrollLog.length) { sc = {}; window.__rvScrollLog.forEach(function (p) { sc[p[0]] = p[1]; }); }
     clearInterval(window.__rvMotionId);
     var out = [];
     (window.__rvMotionData || new Map()).forEach(function (e) {
-      var sig = {}, n = 0, d = 0, i;
+      var sig = {}, n = 0, d = 0, i, vsig = {}, vn = 0;
       for (i = 0; i < e.r.length; i++) {
         var k = e.r[i].slice(1).join('|');
         if (!sig[k]) { sig[k] = 1; n++; }
+        if (sc) { var vk = [e.r[i][1], e.r[i][2] - (sc[e.r[i][0]] || 0), e.r[i][3], e.r[i][4], e.r[i][5], e.r[i][6]].join('|'); if (!vsig[vk]) { vsig[vk] = 1; vn++; } }
         if (i) d += Math.abs(e.r[i][1] - e.r[i - 1][1]) + Math.abs(e.r[i][2] - e.r[i - 1][2]) + Math.abs(e.r[i][3] - e.r[i - 1][3]) + Math.abs(e.r[i][4] - e.r[i - 1][4]);
       }
-      if (n > 1) out.push({n: e.n, d: d, r: e.r});
+      if (n > 1 && (!sc || vn > 1)) out.push({n: e.n, d: d, r: e.r});
     });
     out.sort(function (a, b) { return b.d - a.d; });
     return JSON.stringify(out.slice(0, 300));
@@ -2192,7 +2195,7 @@ def _screen_scan(cdp, landed: str, settle: float, y: int) -> list[str]:
     idle_txt = _text_lines(cdp.js("window.__rvTextEnd()"))
     slow: list[str] = []
     slow_txt: list[str] = []
-    start = max(y - v, 0)
+    start = max(y - 2 * v, 0)
     slow_log = ""
     if y > start:
         _load_page(cdp, landed, settle)
