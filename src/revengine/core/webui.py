@@ -1472,6 +1472,7 @@ Aturan:
 12. Bagian "Geser dan roda" memuat gerak item carousel atau ticker saat mouse ditekan lalu digeser ke kiri dan saat roda mouse horizontal. Baris "scrollLeft a -> b" adalah jarak gulir aslinya. Bangun carousel dengan drag, snap, dan roda yang menghasilkan perpindahan yang sama; "tanpa gerak" berarti aksi itu tidak mengubah apa pun.
 13. Baris "ikut gerak x sama" memuat elemen yang bergerak sama persis di sumbu x dengan baris di atasnya (ukuran dan y-nya tertulis): bangun sebagai anak atau saudara elemen itu, bukan lintasan terpisah. Blok "teks berubah" dan "teks yang berubah" memuat isi teks tiap waktu (ketikan, hitungan angka, acak huruf): tiru urutan dan lamanya.
 14. Baris "atribut tombol sebelum klik" memuat atribut tombol saat halaman baru dimuat (misalnya aria-pressed=true berarti mode itu sudah aktif sejak awal). Blok "(setelah klik saudara ...)" adalah klik pada tombol itu setelah mode lain dipilih: pakai untuk transisi masuk ke mode tersebut.
+15. Bagian "Hover item menu" memuat gerak dan perubahan teks tiap item menu saat kursor masuk dan keluar (misalnya ScrambleText: huruf diacak lalu kembali): tiru urutan teks dan lamanya.
 
 """
 
@@ -2000,6 +2001,56 @@ def _stage_ys(cdp, ys: list[int], v: int, max_y: int, extra: int = 6) -> list[in
     return sorted(set(out))
 
 
+_MENU_LIST = r"""(() => {
+  const all = Array.from(document.querySelectorAll('ul[class*=scramble] > *, ol[class*=scramble] > *')).slice(0, 8);
+  return JSON.stringify(all.map((e) => {
+    const r = e.getBoundingClientRect();
+    return {text: (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40), y: Math.round(r.top + scrollY), x: Math.round(r.left + r.width / 2), w: Math.round(r.width), h: Math.round(r.height)};
+  }));
+})()"""
+
+
+def _menu_hover(cdp, v: int, max_y: int) -> list[str]:
+    try:
+        items = json.loads(cdp.js(_MENU_LIST) or "[]")
+    except (TypeError, ValueError, RuntimeError):
+        return []
+    out: list[str] = []
+    for it in items:
+        try:
+            top = min(max(int(it["y"]) + int(it["h"]) // 2 - v // 2, 0), max_y)
+            cdp.js("window.scrollTo({top: " + str(top) + ", behavior: 'instant'})")
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
+            time.sleep(0.9)
+            sy = int(float(cdp.js("Math.round(scrollY)")))
+            cy = int(it["y"]) + int(it["h"]) // 2 - sy
+            cdp.js("window.__rvMotionStart(1900, 100)")
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=int(it["x"]), y=cy)
+            time.sleep(2.1)
+            mo_in = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+            tx_in = _text_lines(cdp.js("window.__rvTextEnd()"))
+            cdp.js("window.__rvMotionStart(1500, 100)")
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
+            time.sleep(1.7)
+            mo_out = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+            tx_out = _text_lines(cdp.js("window.__rvTextEnd()"))
+        except (RuntimeError, TimeoutError, ValueError, KeyError, TypeError):
+            continue
+        out.append(f'### hover item "{it.get("text")}" ({it.get("w")}x{it.get("h")} di y={it.get("y")})')
+        changed = False
+        for label, mo, tx in (("kursor masuk", mo_in, tx_in), ("kursor keluar", mo_out, tx_out)):
+            if mo:
+                out += [f"gerak saat {label}:", "```"] + mo + ["```"]
+            if tx:
+                out += [f"teks berubah saat {label}:", "```"] + tx + ["```"]
+            changed = changed or bool(mo or tx)
+        if not changed:
+            out.append("tanpa gerak dan tanpa perubahan teks")
+    if not out:
+        return []
+    return ["", "## Hover item menu (daftar ul/ol ber-class scramble; kursor masuk 1,9 dtk lalu keluar 1,5 dtk)"] + out + [""]
+
+
 def _motion_scan(cdp, landed: str, settle: float) -> list[str]:
     cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
     nav = cdp.call("Page.navigate", url=landed)
@@ -2051,6 +2102,7 @@ def _motion_scan(cdp, landed: str, settle: float) -> list[str]:
             out += [f"teks yang berubah saat kursor menyapu di y={v // 4}, {v // 2}, {v * 3 // 4}:", "```"] + move_txt[:8] + ["```"]
     if any(not s.endswith("=?") for s in seen):
         out += ["pantau teks (posisi gulir=jumlah elemen bertulisan di layar): " + ", ".join(seen)]
+    out += _menu_hover(cdp, v, max_y)
     if not out:
         return []
     head = ["", "## Gerak terukur 1366x768 (cuplikan tiap 100 ms: waktu ms: x,y LxT, o=opacity, T=translate, S=skala, R=rotasi perkiraan; hanya elemen di layar yang berubah)"]
