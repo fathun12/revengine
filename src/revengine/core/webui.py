@@ -1326,6 +1326,16 @@ _MOUNT = r"""(async () => {
 })()"""
 
 
+def _attr_text(raw: str) -> str:
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    return ", ".join(f"{k}={v}" for k, v in data.items())[:300]
+
+
 def _click_states(cdp, landed: str, settle: float) -> list[str]:
     def load() -> str:
         cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
@@ -1351,10 +1361,12 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
     drift = tuple(_dark_diff(base, idle, 100000))
     out: list[str] = []
     results: list = []
+    again: list = []
     for i, c in enumerate(cands):
         try:
             load()
             cdp.js(_CLICK_SEL + "  all[" + str(i) + "].scrollIntoView({block: 'center'}); return 'ok';\n})()")
+            at = _attr_text(cdp.js(_CLICK_SEL + "  const e = all[" + str(i) + "]; const a = {}; for (const n of e.getAttributeNames()) { if (n !== 'style') a[n] = (e.getAttribute(n) || '').slice(0, 80); } return JSON.stringify(a);\n})()"))
             time.sleep(1.2)
             before = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
             time.sleep(1.0)
@@ -1375,22 +1387,47 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
         diff = [ln for ln in _dark_diff(before, after, 400, local) if ln.strip().split(" [", 1)[0] not in noisy][:60]
         if s0 != s1:
             diff.append(f"scrollLeft {s0} -> {s1}")
-        results.append((c, diff, mo, tx))
+        results.append((c, diff, mo, tx, at))
+        if diff or mo or tx or len(cands) < 2:
+            continue
+        try:
+            j = int(cdp.js(_CLICK_SEL + "  const e = all[" + str(i) + "]; const s = [e.previousElementSibling, e.nextElementSibling].find((x) => x && all.includes(x)); return String(s ? all.indexOf(s) : -1);\n})()"))
+            if j < 0 or j >= len(cands):
+                continue
+            load()
+            cdp.js(_CLICK_SEL + "  all[" + str(j) + "].scrollIntoView({block: 'center'}); all[" + str(j) + "].click(); return 'ok';\n})()")
+            time.sleep(1.5)
+            cdp.js(_CLICK_SEL + "  all[" + str(i) + "].scrollIntoView({block: 'center'}); return 'ok';\n})()")
+            time.sleep(1.2)
+            before2 = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
+            cdp.js("window.__rvMotionStart(1900, 100)")
+            cdp.js(_CLICK_SEL + "  all[" + str(i) + "].click(); return 'ok';\n})()")
+            time.sleep(1.2)
+            after2 = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
+            time.sleep(0.7)
+            mo2 = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+            tx2 = _text_lines(cdp.js("window.__rvTextEnd()"))
+        except (RuntimeError, TimeoutError, ValueError, KeyError):
+            continue
+        diff2 = [ln for ln in _dark_diff(before2, after2, 400, local) if ln.strip().split(" [", 1)[0] not in noisy][:60]
+        again.append(({"sel": c.get("sel"), "text": str(c.get("text")) + ' (setelah klik saudara "' + str(cands[j].get("text")) + '")'}, diff2, mo2, tx2, ""))
     def rk(ln: str) -> str:
         return re.sub(r"\[-?\d+,-?\d+ \d+x\d+\]", "[]", re.sub(r"\s\"[^\"]*\"$", "", ln.strip()))
 
     freq: dict[str, int] = {}
-    for _, d, _m, _t in results:
+    for _, d, _m, _t, _a in results:
         for k in {rk(ln) for ln in d if not ln.startswith("scrollLeft")}:
             freq[k] = freq.get(k, 0) + 1
     common = {k for k, v in freq.items() if len(results) >= 4 and v >= max(4, len(results) // 3)}
-    for c, d, m, t in results:
+    for c, d, m, t, a in results + again:
         d = [ln for ln in d if ln.startswith("scrollLeft") or rk(ln) not in common][:60]
         out.append(f"### {c.get('sel')} \"{c.get('text')}\"")
         if d:
             out += ["```"] + [ln[:200] for ln in d] + ["```"]
         else:
             out.append("tanpa perubahan pohon")
+            if a:
+                out.append("atribut tombol sebelum klik: " + a)
         if m:
             out += ["gerak (waktu ms: x,y LxT, o=opacity, T=translate, S=skala, R=rotasi perkiraan):", "```"] + m + ["```"]
         if t:
@@ -1419,6 +1456,7 @@ Aturan:
 11. Di baris gerak, nama dengan "+" (misalnya li+img) berarti elemen-elemen itu bergerak identik, dan "xN" berarti N elemen identik. Tiap baris dengan lintasan berbeda adalah elemen berbeda (misalnya kartu galeri ke-1, ke-2, dan seterusnya): beri tiap elemen lintasannya sendiri.
 12. Bagian "Geser dan roda" memuat gerak item carousel atau ticker saat mouse ditekan lalu digeser ke kiri dan saat roda mouse horizontal. Baris "scrollLeft a -> b" adalah jarak gulir aslinya. Bangun carousel dengan drag, snap, dan roda yang menghasilkan perpindahan yang sama; "tanpa gerak" berarti aksi itu tidak mengubah apa pun.
 13. Baris "ikut gerak x sama" memuat elemen yang bergerak sama persis di sumbu x dengan baris di atasnya (ukuran dan y-nya tertulis): bangun sebagai anak atau saudara elemen itu, bukan lintasan terpisah. Blok "teks berubah" dan "teks yang berubah" memuat isi teks tiap waktu (ketikan, hitungan angka, acak huruf): tiru urutan dan lamanya.
+14. Baris "atribut tombol sebelum klik" memuat atribut tombol saat halaman baru dimuat (misalnya aria-pressed=true berarti mode itu sudah aktif sejak awal). Blok "(setelah klik saudara ...)" adalah klik pada tombol itu setelah mode lain dipilih: pakai untuk transisi masuk ke mode tersebut.
 
 """
 

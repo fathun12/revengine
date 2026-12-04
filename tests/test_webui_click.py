@@ -148,3 +148,37 @@ def test_click_states_drops_selector_common_to_many_blocks(monkeypatch):
     text = "\n".join(_click_states(Many(), "https://x.test/", 0))
     assert "span.dot" not in text
     assert "div#only" in text
+
+
+def test_click_states_clicks_sibling_first_when_nothing_changes(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+
+    class Mode(Fake):
+        mode = "A"
+
+        def call(self, method, **kw):
+            if method == "Page.navigate":
+                self.mode = "A"
+            return super().call(method, **kw)
+
+        def js(self, code):
+            if ".click()" in code:
+                self.mode = "A" if int(code.split("all[")[1].split("]")[0]) == 0 else "B"
+                return "ok"
+            if "getAttributeNames" in code:
+                return json.dumps({"aria-pressed": "true"})
+            if "previousElementSibling" in code:
+                return "1" if "all[0]" in code else "0"
+            if "all.slice(16, 30)" in code:
+                return "[]"
+            if "all.slice(0, 16)" in code:
+                return json.dumps([{"sel": "button", "text": "A"}, {"sel": "button", "text": "B"}])
+            if "__rvUiTree" in code:
+                opacity = "1" if self.mode == "A" else "0.5"
+                return json.dumps({"tree": BASE + "\n  div#stage [0,0 9x9] opacity " + opacity})
+            return super().js(code)
+
+    text = "\n".join(_click_states(Mode(), "https://x.test/", 0))
+    assert "atribut tombol sebelum klik: aria-pressed=true" in text
+    assert '### button "A (setelah klik saudara "B")"' in text
+    assert "div#stage" in text.split("setelah klik saudara")[1]
