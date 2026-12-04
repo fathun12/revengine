@@ -1402,6 +1402,7 @@ Aturan:
 8. Di bagian "Hover terukur", baris "anak" adalah elemen di dalam kartu atau pembungkus yang ikut berubah saat elemen itu di-hover, misalnya overlay yang muncul.
 9. Bagian "Desktop setelah digulir" memuat elemen yang baru dipasang situs saat digulir; bangun juga elemen itu. Baris "N variasi lain selama gulir" berarti gaya elemen itu terus berubah karena JavaScript: tiru dengan animasi yang memakai nilai-nilai yang tertulis.
 10. Di "Klik terukur", baris sesudah klik tombol mode (misalnya Coverflow, Ring, Grid) adalah posisi AKHIR tiap item pada mode itu. Bangun perpindahan antar mode dengan menganimasikan transform tiap item dari posisi mode lama ke posisi mode baru. Durasi dan lengkung geraknya tidak terukur: pakai transisi pegas yang halus dan sebutkan bahwa nilai itu pengganti.
+11. Di baris gerak, nama dengan "+" (misalnya li+img) berarti elemen-elemen itu bergerak identik, dan "xN" berarti N elemen identik. Tiap baris dengan lintasan berbeda adalah elemen berbeda (misalnya kartu galeri ke-1, ke-2, dan seterusnya): beri tiap elemen lintasannya sendiri.
 
 """
 
@@ -1523,32 +1524,37 @@ _MOTION = r"""
 _MOTION_POS = 10
 
 
-def _motion_lines(raw, keep: int = 3, limit: int = 12, samples: int = 8) -> list[str]:
-    """Moving elements as short time series (t ms, x,y WxH, opacity, transform); rows with the same selector fold after `keep`."""
+def _motion_lines(raw, limit: int = 18, samples: int = 8) -> list[str]:
+    """Moving elements as short time series (t ms, x,y WxH, opacity, transform); elements with the same path share one row, different paths stay separate up to `limit` rows."""
     try:
         items = json.loads(raw or "[]")
     except (TypeError, ValueError):
         return []
-    out: list[str] = []
-    seen: dict[str, int] = {}
-    folded: dict[str, int] = {}
+    groups: dict[str, dict[str, int]] = {}
     for it in items:
-        name = it.get("n", "?")
-        seen[name] = seen.get(name, 0) + 1
-        if seen[name] > keep or len(out) >= limit:
-            folded[name] = folded.get(name, 0) + 1
-            continue
         rows: list = []
         for r in it.get("r", []):
             if not rows or r[1:] != rows[-1][1:]:
                 rows.append(r)
         if len(rows) > samples:
             rows = [rows[round(k * (len(rows) - 1) / (samples - 1))] for k in range(samples)]
-        cells = []
-        for t, x, y, w, h, o, tr in rows:
-            cells.append(f"{t}: {x},{y} {w}x{h}" + (f" o{o:g}" if o != 1 else "") + (f" {tr}" if tr else ""))
-        out.append(f"{name} | " + " | ".join(cells))
-    out += [f"... +{n} {s} bergerak serupa" for s, n in folded.items()]
+        cells = " | ".join(
+            f"{t}: {x},{y} {w}x{h}" + (f" o{o:g}" if o != 1 else "") + (f" {tr}" if tr else "")
+            for t, x, y, w, h, o, tr in rows
+        )
+        names = groups.setdefault(cells, {})
+        name = it.get("n", "?")
+        names[name] = names.get(name, 0) + 1
+    out: list[str] = []
+    folded: dict[str, int] = {}
+    for i, (cells, names) in enumerate(groups.items()):
+        if i >= limit:
+            for s, n in names.items():
+                folded[s] = folded.get(s, 0) + n
+            continue
+        label = "+".join(s if n == 1 else f"{s} x{n}" for s, n in names.items())
+        out.append(f"{label} | {cells}")
+    out += [f"... +{n} {s} bergerak dengan lintasan lain (tidak ditulis)" for s, n in folded.items()]
     return out
 
 
