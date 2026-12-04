@@ -336,6 +336,13 @@ def test_ui_tree_js_and_markdown():
     assert "--a: #fff" in md and "fade" in md and "Desktop 1366x768" in md and "Mobile 390x844" in md
 
 
+def test_ui_behavior_sections():
+    rev = {"el": "div.a", "box": [1, 2, 3, 4], "kind": "transisi/animasi", "first": 2, "from": {"opacity": "0", "transform": "none"}, "to": {"opacity": "1", "transform": "none"}, "added": [], "removed": [], "reverts": True}
+    hovers = [{"sel": "a.b", "box": [5, 6, 7, 8], "changed": {"opacity": ["0.7", "1"]}, "pseudo": {}, "transition": "all 0s ease"}]
+    md = webui._ui_markdown("https://a.com/", {}, "", "", {"reveals": [rev, rev]}, hovers)
+    assert "opacity 0 -> 1" in md and "(x2)" in md and "a.b [5,6 7x8]" in md and "Hover terukur" in md
+
+
 def test_mcp_markdown_tools(monkeypatch, tmp_path):
     from types import SimpleNamespace
 

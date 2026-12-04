@@ -230,7 +230,8 @@ DEFS = r"""
       const c1 = clsOf(t.e).split(/\s+/).filter(Boolean), c0 = t.cls0.split(/\s+/).filter(Boolean);
       const added = c1.filter((x) => !c0.includes(x)).slice(0, 4), removed = c0.filter((x) => !c1.includes(x)).slice(0, 4);
       const kind = added.length || removed.length ? 'kelas berubah' : t.changes >= 4 ? 'terkait scroll (parallax/scrub)' : 'transisi/animasi';
-      res.push({ el: sel(t.e), kind, first: t.first, changes: t.changes, from: t.s0, to: t.cur, added, removed, reverts: key(snap(t.e)) === key(t.s0) });
+      const bx = t.e.getBoundingClientRect();
+      res.push({ el: sel(t.e), box: [Math.round(bx.left), Math.round(bx.top + window.scrollY), Math.round(bx.width), Math.round(bx.height)], kind, first: t.first, changes: t.changes, from: t.s0, to: t.cur, added, removed, reverts: key(snap(t.e)) === key(t.s0) });
     }
     res.sort((a, b) => a.first - b.first);
     return JSON.stringify({ tracked: tracked.length, detached, reveals: res.slice(0, 300) });
@@ -293,7 +294,8 @@ DEFS = r"""
       else for (const k of PK) { if (pb[k] !== pa[k]) d[k] = [String(pb[k]).slice(0, 80), String(pa[k]).slice(0, 80)]; }
       if (Object.keys(d).length) pseudo[p] = d;
     }
-    return JSON.stringify({ sel: h.s, changed, pseudo, transition: c.transitionProperty + ' ' + c.transitionDuration + ' ' + c.transitionTimingFunction });
+    const bx = h.e.getBoundingClientRect();
+    return JSON.stringify({ sel: h.s, box: [Math.round(bx.left), Math.round(bx.top + window.scrollY), Math.round(bx.width), Math.round(bx.height)], changed, pseudo, transition: c.transitionProperty + ' ' + c.transitionDuration + ' ' + c.transitionTimingFunction });
   };
   window.__rvUiTree = () => {
     const NL = String.fromCharCode(10);
@@ -930,7 +932,7 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         shutil.rmtree(profile, ignore_errors=True)
     report = build_report(url, prep, steps, final, sorted(shots), hovers, structure=structure, mobile=mobile)
     report.markdown = markdown_text
-    report.ui_md = _ui_markdown(url, prep, ui_tree, (mobile or {}).get("tree", ""))
+    report.ui_md = _ui_markdown(url, prep, ui_tree, (mobile or {}).get("tree", ""), final, hovers)
     if landed.rstrip("/") != url.rstrip("/"):
         report.source_url = f"{url} (dialihkan ke {landed})"
     report.workdir = WORKSPACE / report.report_id
@@ -1160,13 +1162,50 @@ def _write_index(start: str, pages, skipped, failed, rejected=None, sitemap_coun
     return path
 
 
-def _ui_markdown(url: str, prep: dict, tree: str, mobile_tree: str = "") -> str:
+def _ui_behavior(final, hovers) -> list[str]:
+    def where(box):
+        return f" [{box[0]},{box[1]} {box[2]}x{box[3]}]" if box and len(box) == 4 else ""
+
+    def delta(a, b):
+        if isinstance(a, dict) and isinstance(b, dict):
+            return "; ".join(f"{k} {a.get(k)} -> {b.get(k)}" for k in b if a.get(k) != b.get(k))
+        return f"{a} -> {b}"
+
+    def fold(lines):
+        counts: dict[str, int] = {}
+        for ln in lines:
+            counts[ln] = counts.get(ln, 0) + 1
+        return [ln + (f" (x{n})" if n > 1 else "") for ln, n in counts.items()]
+
+    rev = []
+    for r in (final or {}).get("reveals", []):
+        kelas = ""
+        if r.get("added") or r.get("removed"):
+            kelas = " | kelas +" + ",".join(r.get("added") or []) + " -" + ",".join(r.get("removed") or [])
+        back = "kembali saat digulir naik" if r.get("reverts") else "tetap"
+        rev.append(f"- {r.get('el')}{where(r.get('box'))} | {r.get('kind')} | mulai langkah gulir {r.get('first')} | {delta(r.get('from'), r.get('to'))}{kelas} | {back}")
+    hov = []
+    for h in hovers or []:
+        parts = [f"{k} {v[0]} -> {v[1]}" for k, v in (h.get("changed") or {}).items()]
+        for p, d in (h.get("pseudo") or {}).items():
+            parts += [f"{p} {k} {v[0]} -> {v[1]}" for k, v in d.items()]
+        if parts:
+            hov.append(f"- {h.get('sel')}{where(h.get('box'))} | " + "; ".join(parts) + f" | transisi {h.get('transition', '')}")
+    out: list[str] = []
+    if rev:
+        out += ["## Reveal terukur saat gulir (selector [x,y lebarxtinggi] | jenis | langkah gulir | dari -> ke)"] + fold(rev) + [""]
+    if hov:
+        out += ["## Hover terukur (kursor di atas elemen)"] + fold(hov) + [""]
+    return out
+
+
+def _ui_markdown(url: str, prep: dict, tree: str, mobile_tree: str = "", final=None, hovers=None) -> str:
     out = [
         f"# UI {url}",
         "",
         "Pohon elemen atas ke bawah. Format: selector [x,y lebarxtinggi] properti yang bukan nilai bawaan. "
-        "Nilai diambil saat halaman baru dimuat (sebelum digulir): elemen dengan opacity/transform awal dan transisi adalah calon reveal. "
-        "Reveal yang terukur saat gulir dan hasil hover ada di report.md (bagian 'Reveal saat scroll' dan 'Efek hover').",
+        "Nilai pohon diambil saat halaman baru dimuat (sebelum digulir): elemen dengan opacity/transform awal dan transisi adalah calon reveal. "
+        "Bagian 'Reveal terukur saat gulir' dan 'Hover terukur' di bawah pohon memuat perubahan yang benar-benar diukur, dicocokkan lewat selector dan kotak [x,y lebarxtinggi].",
         "",
     ]
     vars_ = prep.get("vars") or {}
@@ -1179,6 +1218,7 @@ def _ui_markdown(url: str, prep: dict, tree: str, mobile_tree: str = "") -> str:
         out += ["## Desktop 1366x768", "```", tree, "```", ""]
     if mobile_tree:
         out += ["## Mobile 390x844", "```", mobile_tree, "```", ""]
+    out += _ui_behavior(final, hovers)
     return "\n".join(out)
 
 
