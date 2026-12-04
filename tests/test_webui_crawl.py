@@ -380,6 +380,17 @@ def test_mcp_ui_md_tools(monkeypatch, tmp_path):
         server.scrape_ui_md("https://a.com/")
 
 
+def test_dark_mode_section():
+    import inspect
+
+    assert webui._dark_diff("a\nb", "a\nc") == ["c"]
+    assert "prefers-color-scheme" in inspect.getsource(webui.capture_full)
+    md = webui._ui_markdown("https://a.com/", {}, "", "", {"reveals": []}, [], ["div [0,0 1x1] latar rgb(0, 0, 0)"])
+    assert "Mode gelap" in md and "latar rgb(0, 0, 0)" in md
+    assert "Tidak ada perbedaan" in webui._ui_markdown("https://a.com/", {}, "", "", {"reveals": []}, [], [])
+    assert "Mode gelap" not in webui._ui_markdown("https://a.com/", {}, "", "", {"reveals": []}, [])
+
+
 def test_mcp_markdown_tools(monkeypatch, tmp_path):
     from types import SimpleNamespace
 

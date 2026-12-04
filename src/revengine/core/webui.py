@@ -973,6 +973,24 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             mobile = {"structure": m_struct, "meta": meta, "tree": m_tree}
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             mobile = None
+        dark_diff = None
+        try:
+            cdp.call("Emulation.setDeviceMetricsOverride", width=1366, height=768, deviceScaleFactor=1, mobile=False)
+            schemes = []
+            for scheme in ("light", "dark"):
+                cdp.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
+                cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
+                nav = cdp.call("Page.navigate", url=landed)
+                if nav.get("errorText"):
+                    raise ValueError(nav["errorText"])
+                cdp.wait("Page.loadEventFired", LOAD_TIMEOUT)
+                time.sleep(settle + 1.5)
+                cdp.js(DEFS)
+                schemes.append(json.loads(cdp.js("window.__rvUiTree()")).get("tree", ""))
+            shots["dark-y0.png"] = _shot(cdp)
+            dark_diff = _dark_diff(schemes[0], schemes[1])
+        except (RuntimeError, TimeoutError, ValueError, KeyError):
+            dark_diff = None
     finally:
         if cdp is not None:
             cdp.close()
@@ -980,7 +998,7 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         shutil.rmtree(profile, ignore_errors=True)
     report = build_report(url, prep, steps, final, sorted(shots), hovers, structure=structure, mobile=mobile)
     report.markdown = markdown_text
-    report.ui_md = _ui_markdown(url, prep, ui_tree, (mobile or {}).get("tree", ""), final, hovers)
+    report.ui_md = _ui_markdown(url, prep, ui_tree, (mobile or {}).get("tree", ""), final, hovers, dark_diff)
     if landed.rstrip("/") != url.rstrip("/"):
         report.source_url = f"{url} (dialihkan ke {landed})"
     report.workdir = WORKSPACE / report.report_id
@@ -1210,6 +1228,14 @@ def _write_index(start: str, pages, skipped, failed, rejected=None, sitemap_coun
     return path
 
 
+def _dark_diff(light: str, dark: str, limit: int = 400) -> list[str]:
+    seen = set(light.splitlines())
+    lines = [ln for ln in dark.splitlines() if ln not in seen]
+    if len(lines) > limit:
+        lines = lines[:limit] + [f"... +{len(lines) - limit} baris berbeda lainnya"]
+    return lines
+
+
 def _ui_behavior(final, hovers) -> list[str]:
     def where(box):
         return f" [{box[0]},{box[1]} {box[2]}x{box[3]}]" if box and len(box) == 4 else ""
@@ -1257,7 +1283,7 @@ def _ui_behavior(final, hovers) -> list[str]:
     return out
 
 
-def _ui_markdown(url: str, prep: dict, tree: str, mobile_tree: str = "", final=None, hovers=None) -> str:
+def _ui_markdown(url: str, prep: dict, tree: str, mobile_tree: str = "", final=None, hovers=None, dark=None) -> str:
     out = [
         f"# UI {url}",
         "",
@@ -1276,6 +1302,11 @@ def _ui_markdown(url: str, prep: dict, tree: str, mobile_tree: str = "", final=N
         out += ["## Desktop 1366x768", "```", tree, "```", ""]
     if mobile_tree:
         out += ["## Mobile 390x844", "```", mobile_tree, "```", ""]
+    if dark is not None:
+        if dark:
+            out += ["## Mode gelap 1366x768 (prefers-color-scheme: dark), hanya baris yang berbeda dari mode terang", "```"] + dark + ["```", ""]
+        else:
+            out += ["## Mode gelap", "Tidak ada perbedaan: tampilan tidak berubah lewat prefers-color-scheme (tema yang diatur tombol atau kelas tidak ikut terukur).", ""]
     out += _ui_behavior(final, hovers)
     return "\n".join(out)
 
