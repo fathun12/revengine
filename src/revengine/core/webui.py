@@ -406,7 +406,10 @@ DEFS = r"""
         const c = getComputedStyle(k);
         if (c.display === 'none' || c.visibility === 'hidden') continue;
         const r = k.getBoundingClientRect();
-        if (r.width === 0 && r.height === 0 && c.position !== 'fixed') continue;
+        if (r.width === 0 && r.height === 0 && c.position !== 'fixed') {
+          if (c.overflowX === 'visible' && c.overflowY === 'visible') walk(k, depth, pc);
+          continue;
+        }
         const p = props(k, c, pc).join(' | ');
         const sg = sel(k) + '@@' + p;
         const n = (sigs.get(sg) || 0) + 1;
