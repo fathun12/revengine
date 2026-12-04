@@ -49,3 +49,45 @@ def test_motion_lines_limit_folds_rest():
     out = webui._motion_lines(raw)
     assert len(out) == 19
     assert out[-1] == "... +2 li bergerak dengan lintasan lain (tidak ditulis)"
+
+
+class _Cdp:
+    def __init__(self, cands):
+        self.events = []
+        self.calls = []
+        self.cands = cands
+
+    def call(self, method, **kw):
+        self.calls.append((method, kw))
+        return {}
+
+    def wait(self, *a):
+        return None
+
+    def js(self, expr):
+        if expr == webui._DRAG_LIST:
+            return json.dumps(self.cands)
+        if "all[0]" in expr:
+            return json.dumps({"x": 600, "y": 300, "w": 800})
+        if "__rvMotionEnd" in expr:
+            return json.dumps([{"n": "li", "d": 1, "r": [[0, 1, 2, 3, 4, 1, ""], [100, 9, 2, 3, 4, 1, ""]]}])
+        if expr == webui._SCROLLS:
+            return "[]"
+        return "ok"
+
+
+def test_drag_scan_records_drag_and_wheel(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+    cdp = _Cdp([{"sel": "div.stage", "y": 100, "w": 1366, "h": 599}])
+    text = "\n".join(webui._drag_scan(cdp, "http://x/", 0.0))
+    assert "## Geser dan roda" in text
+    assert "### div.stage [1366x599 di y=100]" in text
+    assert "geser (drag) 400 px" in text
+    assert "roda mouse horizontal (deltaX 400)" in text
+    kinds = [kw.get("type") for m, kw in cdp.calls if m == "Input.dispatchMouseEvent"]
+    assert "mousePressed" in kinds and "mouseReleased" in kinds and "mouseWheel" in kinds
+
+
+def test_drag_scan_no_candidates(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+    assert webui._drag_scan(_Cdp([]), "http://x/", 0.0) == []

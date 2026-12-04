@@ -1045,6 +1045,10 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             motion_md = _motion_scan(cdp, landed, settle)
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             motion_md = []
+        try:
+            motion_md = motion_md + _drag_scan(cdp, landed, settle)
+        except (RuntimeError, TimeoutError, ValueError, KeyError):
+            pass
     finally:
         if cdp is not None:
             cdp.close()
@@ -1403,6 +1407,7 @@ Aturan:
 9. Bagian "Desktop setelah digulir" memuat elemen yang baru dipasang situs saat digulir; bangun juga elemen itu. Baris "N variasi lain selama gulir" berarti gaya elemen itu terus berubah karena JavaScript: tiru dengan animasi yang memakai nilai-nilai yang tertulis.
 10. Di "Klik terukur", baris sesudah klik tombol mode (misalnya Coverflow, Ring, Grid) adalah posisi AKHIR tiap item pada mode itu. Bangun perpindahan antar mode dengan menganimasikan transform tiap item dari posisi mode lama ke posisi mode baru. Durasi dan lengkung geraknya tidak terukur: pakai transisi pegas yang halus dan sebutkan bahwa nilai itu pengganti.
 11. Di baris gerak, nama dengan "+" (misalnya li+img) berarti elemen-elemen itu bergerak identik, dan "xN" berarti N elemen identik. Tiap baris dengan lintasan berbeda adalah elemen berbeda (misalnya kartu galeri ke-1, ke-2, dan seterusnya): beri tiap elemen lintasannya sendiri.
+12. Bagian "Geser dan roda" memuat gerak item carousel atau ticker saat mouse ditekan lalu digeser ke kiri dan saat roda mouse horizontal. Baris "scrollLeft a -> b" adalah jarak gulir aslinya. Bangun carousel dengan drag, snap, dan roda yang menghasilkan perpindahan yang sama; "tanpa gerak" berarti aksi itu tidak mengubah apa pun.
 
 """
 
@@ -1522,6 +1527,99 @@ _MOTION = r"""
 })()
 """
 _MOTION_POS = 10
+
+
+_DRAG_SEL = r"""(() => {
+  const vw = innerWidth;
+  const all = [];
+  for (const e of document.querySelectorAll('body *')) {
+    if (!/^(hidden|auto|scroll|clip)$/.test(getComputedStyle(e).overflowX)) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width < vw * 0.4 || r.height < 120 || r.height > 900) continue;
+    let found = false;
+    for (const k of e.querySelectorAll('ul,ol,div')) {
+      const ch = k.children;
+      if (ch.length < 3 || !/flex|grid/.test(getComputedStyle(k).display)) continue;
+      const w0 = ch[0].getBoundingClientRect().width;
+      if (w0 < 40 || w0 > r.width * 0.8) continue;
+      let same = 0;
+      for (const c of ch) if (Math.abs(c.getBoundingClientRect().width - w0) < w0 * 0.15) same++;
+      if (same >= 3) { found = true; break; }
+    }
+    if (found) all.push(e);
+  }
+  const keep = all.filter((a) => !all.some((b) => b !== a && a.contains(b)));
+  all.length = 0;
+  all.push(...keep);
+"""
+_DRAG_LIST = _DRAG_SEL + r"""
+  return JSON.stringify(all.slice(0, 6).map((e) => {
+    const r = e.getBoundingClientRect();
+    return {
+      sel: e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : ''),
+      y: Math.round(r.top + scrollY), w: Math.round(r.width), h: Math.round(r.height)
+    };
+  }));
+})()"""
+
+
+def _drag_scan(cdp, landed: str, settle: float) -> list[str]:
+    def load() -> None:
+        cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
+        nav = cdp.call("Page.navigate", url=landed)
+        if nav.get("errorText"):
+            raise ValueError(nav["errorText"])
+        cdp.wait("Page.loadEventFired", LOAD_TIMEOUT)
+        time.sleep(settle + 1.0)
+        cdp.js(DEFS)
+        cdp.js(_MOUNT)
+        cdp.js(_MOTION)
+
+    def mouse(kind: str, x: int, y: int, **kw) -> None:
+        cdp.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, **kw)
+
+    load()
+    cands = json.loads(cdp.js(_DRAG_LIST) or "[]")
+    out: list[str] = []
+    for i, c in enumerate(cands):
+        try:
+            load()
+            aim = _DRAG_SEL + "  const e = all[" + str(i) + "];\n  e.scrollIntoView({block: 'center', behavior: 'instant'});\n  const r = e.getBoundingClientRect();\n  return JSON.stringify({x: Math.round(r.left + r.width / 2), y: Math.round(Math.min(Math.max(r.top + r.height / 2, 10), innerHeight - 10)), w: Math.round(r.width)});\n})()"
+            pos = json.loads(cdp.js(aim))
+            x, y = int(pos["x"]), int(pos["y"])
+            dx = min(int(pos["w"]) // 4, 300)
+            time.sleep(1.0)
+            s0 = cdp.js(_SCROLLS)
+            cdp.js("window.__rvMotionStart(2200, 100)")
+            mouse("mouseMoved", x + dx, y)
+            mouse("mousePressed", x + dx, y, button="left", buttons=1, clickCount=1)
+            for k in range(1, 9):
+                mouse("mouseMoved", x + dx - 2 * dx * k // 8, y, button="left", buttons=1)
+                time.sleep(0.04)
+            mouse("mouseReleased", x - dx, y, button="left", clickCount=1)
+            time.sleep(1.0)
+            s1 = cdp.js(_SCROLLS)
+            drag = _motion_lines(cdp.js("window.__rvMotionEnd()"), limit=12)
+            cdp.js("window.__rvMotionStart(1900, 100)")
+            mouse("mouseWheel", x, y, deltaX=dx * 2, deltaY=0)
+            time.sleep(1.2)
+            s2 = cdp.js(_SCROLLS)
+            wheel = _motion_lines(cdp.js("window.__rvMotionEnd()"), limit=12)
+        except (RuntimeError, TimeoutError, ValueError, KeyError):
+            continue
+        out.append(f"### {c.get('sel')} [{c.get('w')}x{c.get('h')} di y={c.get('y')}]")
+        out.append(f"geser (drag) {2 * dx} px ke kiri dalam sekitar 0,3 dtk lalu lepas:")
+        out += (["```"] + drag + ["```"]) if drag else ["tanpa gerak"]
+        if s0 != s1:
+            out.append(f"scrollLeft {s0} -> {s1}")
+        out.append(f"roda mouse horizontal (deltaX {dx * 2}):")
+        out += (["```"] + wheel + ["```"]) if wheel else ["tanpa gerak"]
+        if s1 != s2:
+            out.append(f"scrollLeft {s1} -> {s2}")
+    if not out:
+        return []
+    head = ["", "## Geser dan roda 1366x768 (item yang bisa digeser: mouse ditekan, digeser, dilepas, lalu roda horizontal; cuplikan tiap 100 ms, format sama dengan Gerak terukur)"]
+    return head + out + [""]
 
 
 def _motion_lines(raw, limit: int = 18, samples: int = 8) -> list[str]:
