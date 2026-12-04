@@ -1512,7 +1512,7 @@ Aturan:
 16. Bagian "Klik terukur Mobile 390x844" memuat hasil klik tombol pada layar ponsel (16 tombol pertama): bangun menu, modal, dan tab versi mobile dengan perubahan yang sama. Layar sentuh tidak punya hover, jadi tidak ada bagian hover mobile.
 17. Di baris gerak, ukuran LxT hanya ditulis di sampel pertama dan di sampel yang ukurannya berubah; sampel tanpa ukuran memakai ukuran sampel sebelumnya dalam baris itu.
 18. Bagian "Layar tunggal" berarti hanya satu layar halaman yang diukur: pohon sudah dipotong ke elemen di layar itu, dan gerak dicatat mulai saat layar itu dicapai lewat lompatan gulir (animasi masuk atau reveal). Bagian lain halaman, mobile, dan mode gelap sengaja tidak ada: jangan dikarang.
-19. Blok "gerak saat digulir pelan" di bagian Layar tunggal adalah gerak elemen saat halaman digulir 24 px tiap 50 ms ke layar itu: pakai untuk animasi yang terikat posisi gulir (parallax, footer tersingkap, scrub); tiru kurvanya terhadap posisi gulir, bukan terhadap waktu.
+19. Blok "gerak saat digulir pelan" di bagian Layar tunggal adalah gerak elemen yang BERGERAK SENDIRI (bukan sekadar ikut tergulir) saat halaman dimuat ulang lalu digulir pelan ke layar itu; y di baris adalah posisi di dokumen. Baris "posisi gulir sebenarnya" memetakan waktu ke scrollY: pakai untuk menentukan pada posisi gulir berapa reveal mulai dan apakah geraknya terikat gulir atau berbasis waktu.
 
 """
 
@@ -1757,6 +1757,7 @@ _MOTION = r"""
     window.__rvTextObs.observe(document.body || document.documentElement, {childList: true, characterData: true, subtree: true});
     function tick() {
       var t = Math.round(performance.now() - t0), vh = innerHeight, vw = innerWidth;
+      if (window.__rvDocY) { (window.__rvScrollLog = window.__rvScrollLog || []).push([t, Math.round(window.scrollY)]); }
       var all = document.body ? document.body.querySelectorAll('*') : [];
       for (var i = 0; i < all.length; i++) {
         var el = all[i];
@@ -1777,7 +1778,7 @@ _MOTION = r"""
         var cs = getComputedStyle(el);
         var e = data.get(el);
         if (!e) { e = {n: nm(el), r: []}; data.set(el, e); }
-        e.r.push([t, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), Math.round(parseFloat(cs.opacity) * 100) / 100, tf(cs.transform)]);
+        e.r.push([t, Math.round(r.left), Math.round(r.top + (window.__rvDocY ? window.scrollY : 0)), Math.round(r.width), Math.round(r.height), Math.round(parseFloat(cs.opacity) * 100) / 100, tf(cs.transform)]);
       }
     }
     window.__rvMotionData = data;
@@ -2109,6 +2110,31 @@ def _menu_hover(cdp, v: int, max_y: int) -> list[str]:
     return ["", "## Hover item menu (daftar ul/ol ber-class scramble; kursor masuk 1,9 dtk lalu keluar 1,5 dtk)"] + out + [""]
 
 
+def _load_page(cdp, landed: str, settle: float) -> None:
+    cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
+    nav = cdp.call("Page.navigate", url=landed)
+    if nav.get("errorText"):
+        raise ValueError(nav["errorText"])
+    cdp.wait("Page.loadEventFired", LOAD_TIMEOUT)
+    time.sleep(settle + 1.0)
+    cdp.js(DEFS)
+    cdp.js(_MOUNT)
+    cdp.js(_MOTION)
+    cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
+
+
+def _scroll_log(raw, samples: int = 8) -> str:
+    try:
+        rows = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return ""
+    if not isinstance(rows, list) or len(rows) < 2:
+        return ""
+    if len(rows) > samples:
+        rows = [rows[round(k * (len(rows) - 1) / (samples - 1))] for k in range(samples)]
+    return " | ".join(f"{r[0]}: {r[1]}" for r in rows)
+
+
 def _screen_target(cdp, screen: str, max_y: int):
     s = screen.strip().lower()
     if s == "atas":
@@ -2167,14 +2193,18 @@ def _screen_scan(cdp, landed: str, settle: float, y: int) -> list[str]:
     slow: list[str] = []
     slow_txt: list[str] = []
     start = max(y - v, 0)
+    slow_log = ""
     if y > start:
+        _load_page(cdp, landed, settle)
         cdp.js("window.scrollTo({top: " + str(start) + ", behavior: 'instant'})")
         time.sleep(1.0)
         steps = math.ceil((y - start) / 24)
-        cdp.js("(function () { window.__rvMotionStart(" + str(steps * 50 + 1000) + ", 100); var s = " + str(start) + ", id = setInterval(function () { s = Math.min(s + 24, " + str(y) + "); window.scrollTo({top: s, behavior: 'instant'}); if (s >= " + str(y) + ") clearInterval(id); }, 50); return 'ok'; })()")
+        cdp.js("(function () { window.__rvDocY = true; window.__rvScrollLog = []; window.__rvMotionStart(" + str(steps * 50 + 1000) + ", 100); var s = " + str(start) + ", id = setInterval(function () { s = Math.min(s + 24, " + str(y) + "); window.scrollTo({top: s, behavior: 'instant'}); if (s >= " + str(y) + ") clearInterval(id); }, 50); return 'ok'; })()")
         time.sleep(steps * 0.05 + 1.4)
         slow = _motion_lines(cdp.js("window.__rvMotionEnd()"))
         slow_txt = _text_lines(cdp.js("window.__rvTextEnd()"))
+        slow_log = _scroll_log(cdp.js("JSON.stringify(window.__rvScrollLog || [])"))
+        cdp.js("window.__rvDocY = false")
     move: list[str] = []
     move_txt: list[str] = []
     for row, fy in enumerate((v // 2, v // 4, v * 3 // 4)):
@@ -2193,7 +2223,9 @@ def _screen_scan(cdp, landed: str, settle: float, y: int) -> list[str]:
     if idle_txt:
         out += ["teks yang berubah sendiri:", "```"] + idle_txt + ["```"]
     if slow:
-        out += [f"gerak saat digulir pelan ke layar ini (24 px per 50 ms dari y={start}; menangkap kurva animasi yang terikat posisi gulir):", "```"] + slow + ["```"]
+        out += [f"gerak saat digulir pelan ke layar ini (halaman dimuat ulang; gulir 24 px per 50 ms dari y={start}; y di baris = posisi di dokumen, jadi elemen yang hanya ikut tergulir tidak ditulis):", "```"] + slow + ["```"]
+        if slow_log:
+            out.append("posisi gulir sebenarnya (waktu ms: scrollY): " + slow_log)
     if slow_txt:
         out += ["teks berubah saat digulir pelan:", "```"] + slow_txt + ["```"]
     if move:
