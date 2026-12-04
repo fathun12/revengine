@@ -1508,10 +1508,12 @@ _MOTION = r"""
         if (el.tagName.toLowerCase() !== 'svg' && el.closest('svg')) continue;
         var r = el.getBoundingClientRect();
         if (r.width < 1 || r.height < 1 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
-        if (!el.firstElementChild && el.tagName.toLowerCase() !== 'svg') {
-          var tx = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-          if (tx) {
-            var te = tdata.get(el);
+        if (el.tagName.toLowerCase() !== 'svg') {
+          var own = '';
+          for (var cn = el.firstChild; cn; cn = cn.nextSibling) if (cn.nodeType === 3) own += cn.nodeValue;
+          var tx = own.replace(/\s+/g, ' ').trim().slice(0, 60);
+          var te = tdata.get(el);
+          if (tx || te) {
             if (!te) { te = {n: nm(el), r: []}; tdata.set(el, te); }
             if (!te.r.length || te.r[te.r.length - 1][1] !== tx) te.r.push([t, tx]);
           }
@@ -1769,6 +1771,13 @@ def _text_lines(raw, limit: int = 8, samples: int = 10) -> list[str]:
     return out
 
 
+def _text_seen(cdp) -> str:
+    try:
+        return str(int(cdp.js("window.__rvTextData ? window.__rvTextData.size : -1")))
+    except Exception:
+        return "?"
+
+
 def _motion_scan(cdp, landed: str, settle: float) -> list[str]:
     cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
     nav = cdp.call("Page.navigate", url=landed)
@@ -1785,6 +1794,7 @@ def _motion_scan(cdp, landed: str, settle: float) -> list[str]:
     n = min(_MOTION_POS, math.ceil(max_y / v) + 1) if max_y else 1
     ys = [round(i * max_y / (n - 1)) for i in range(n)] if n > 1 else [0]
     out: list[str] = []
+    seen: list[str] = []
     for y in ys:
         cdp.js("window.scrollTo({top: " + str(y) + ", behavior: 'instant'})")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
@@ -1793,6 +1803,7 @@ def _motion_scan(cdp, landed: str, settle: float) -> list[str]:
         time.sleep(1.5)
         idle = _motion_lines(cdp.js("window.__rvMotionEnd()"))
         idle_txt = _text_lines(cdp.js("window.__rvTextEnd()"))
+        seen.append(f"{y}={_text_seen(cdp)}")
         move: list[str] = []
         move_txt: list[str] = []
         for row, fy in enumerate((v // 2, v // 4, v * 3 // 4)):
@@ -1815,6 +1826,8 @@ def _motion_scan(cdp, landed: str, settle: float) -> list[str]:
             out += [f"kursor bergerak kiri ke kanan di y={v // 2}, x {w * 2 // 12} sampai {w * 10 // 12}, 150 ms per langkah:", "```"] + move + ["```"]
         if move_txt:
             out += [f"teks yang berubah saat kursor menyapu di y={v // 4}, {v // 2}, {v * 3 // 4}:", "```"] + move_txt[:8] + ["```"]
+    if any(not s.endswith("=?") for s in seen):
+        out += ["pantau teks (posisi gulir=jumlah elemen bertulisan di layar): " + ", ".join(seen)]
     if not out:
         return []
     head = ["", "## Gerak terukur 1366x768 (cuplikan tiap 100 ms: waktu ms: x,y LxT, o=opacity, T=translate, S=skala, R=rotasi perkiraan; hanya elemen di layar yang berubah)"]
