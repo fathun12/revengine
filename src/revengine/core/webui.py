@@ -400,7 +400,7 @@ DEFS = r"""
       return '';
     };
     const walk = (e, depth, pc) => {
-      if (count >= 1500 || depth > 16) return;
+      if (count >= 1500 || depth > 40) return;
       const sigs = new Map(), skipped = new Map();
       for (const k of e.children) {
         if (SKIPT.test(k.tagName.toUpperCase())) continue;

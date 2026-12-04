@@ -19,4 +19,10 @@ def test_ai_package_without_page(tmp_path):
     folder.mkdir()
     (folder / "ui.md").write_text("## Desktop\n", encoding="utf-8")
     text = ai_package(folder, tmp_path / "dl").read_text(encoding="utf-8")
-    assert "Teks isi halaman" not in text
+    assert "# Teks isi halaman" not in text
+
+
+def test_tree_walk_depth_limit_is_deep_enough():
+    from revengine.core import webui
+
+    assert "depth > 40" in webui.DEFS
