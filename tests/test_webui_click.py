@@ -52,3 +52,32 @@ def test_click_states_empty_when_no_candidates(monkeypatch):
             return super().js(code)
 
     assert _click_states(Empty(), "https://x.test/", 0) == []
+
+
+def test_click_states_drops_idle_drift(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+
+    class Drift(Fake):
+        def __init__(self):
+            super().__init__()
+            self.reads = 0
+
+        def call(self, method, **kw):
+            if method == "Page.navigate":
+                self.reads = 0
+            return super().call(method, **kw)
+
+        def js(self, code):
+            if "__rvUiTree" in code and ".click()" not in code:
+                self.reads += 1
+                tree = BASE
+                if self.reads >= 2:
+                    tree += '\n  div.noise [0,0 3x3] opacity 1'
+                if self.clicked:
+                    tree += EXTRA
+                return json.dumps({"tree": tree})
+            return super().js(code)
+
+    text = "\n".join(_click_states(Drift(), "https://x.test/", 0))
+    assert "div.noise" not in text
+    assert "div#panel" in text

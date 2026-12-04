@@ -1276,8 +1276,11 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
         cdp.js(DEFS)
         return json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
 
-    load()
+    base = load()
     cands = json.loads(cdp.js(_CLICK_LIST) or "[]")
+    time.sleep(0.9)
+    idle = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
+    drift = tuple(_dark_diff(base, idle, 100000))
     out: list[str] = []
     for i, c in enumerate(cands):
         try:
@@ -1287,7 +1290,7 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
             after = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             continue
-        diff = _dark_diff(before, after, 25)
+        diff = _dark_diff(before, after, 25, drift)
         out.append(f"### {c.get('sel')} \"{c.get('text')}\"")
         if diff:
             out += ["```"] + [ln[:200] for ln in diff] + ["```"]
@@ -1299,7 +1302,7 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
     return head + out + [""]
 
 
-def _dark_diff(light: str, dark: str, limit: int = 400) -> list[str]:
+def _dark_diff(light: str, dark: str, limit: int = 400, ignore: tuple = ()) -> list[str]:
     import re
 
     def key(ln: str) -> str:
@@ -1307,6 +1310,7 @@ def _dark_diff(light: str, dark: str, limit: int = 400) -> list[str]:
         return re.sub(r"\[-?\d+,-?\d+ \d+x\d+\]|\[\d+x\d+\]", "[]", ln)
 
     seen = {key(ln) for ln in light.splitlines()}
+    seen.update(key(ln) for ln in ignore)
     lines = [ln for ln in dark.splitlines() if key(ln) not in seen]
     if len(lines) > limit:
         lines = lines[:limit] + [f"... +{len(lines) - limit} baris berbeda lainnya"]
