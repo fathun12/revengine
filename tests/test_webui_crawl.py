@@ -354,6 +354,32 @@ def test_hover_scrolls_to_targets():
     assert "behavior: 'instant'" in js and "docH" in js and "kidMs" in js and "box: [Math.round(r.left)" in js
 
 
+def test_hover_ignores_invisible_border_and_outline():
+    js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvHoverAim" in v)
+    assert "c.borderTopWidth === '0px'" in js and "c.outlineStyle === 'none'" in js
+
+
+def test_mcp_ui_md_tools(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    import pytest
+
+    from revengine.mcp_server import server
+
+    folder = tmp_path / "r1"
+    folder.mkdir()
+    (folder / "ui.md").write_text("y" * 50, encoding="utf-8")
+    monkeypatch.setattr(server, "_report_dir", lambda rid: folder)
+    assert server.get_ui_md("r1", 0, 20).endswith("[next: start=20]")
+    monkeypatch.setattr(server.webui, "capture", lambda url, local=False: (SimpleNamespace(ui_md="# ui"), {}))
+    monkeypatch.setattr(server, "save", lambda report: folder)
+    monkeypatch.setattr(server.webui, "write_shots", lambda f, s: None)
+    out = server.scrape_ui_md("https://a.com/", True)
+    assert "report_id: r1" in out and "# ui" in out
+    with pytest.raises(ValueError):
+        server.scrape_ui_md("https://a.com/")
+
+
 def test_mcp_markdown_tools(monkeypatch, tmp_path):
     from types import SimpleNamespace
 

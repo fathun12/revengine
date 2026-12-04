@@ -344,6 +344,39 @@ def scrape_markdown(url: str, confirm_run_page: bool = False, max_chars: int = 4
 
 
 @mcp.tool()
+def scrape_ui_md(url: str, confirm_run_page: bool = False, max_chars: int = 40000) -> str:
+    """Scan ONE page and return its UI description (ui.md): element tree with boxes, layout, colors, fonts, transitions, animations, measured scroll reveals and hover effects, desktop and mobile.
+
+    Use this to rebuild the same UI. The page's own JavaScript runs and the page is scrolled and hovered
+    automatically (no clicks, no typing), so confirm_run_page must be true. Use only on sites you may analyze.
+    If the result is longer than max_chars, continue with get_ui_md. Local addresses are refused.
+    """
+    if not confirm_run_page:
+        raise ValueError("confirm_run_page must be true: the page's JavaScript will run in a headless browser")
+    report, shots = webui.capture(url.strip().strip('"'), False)
+    folder = save(report)
+    webui.write_shots(folder, shots)
+    md = getattr(report, "ui_md", "") or ""
+    if not md:
+        raise ValueError("No UI description could be read from the page")
+    head = f"report_id: {folder.name}\nui.md chars: {len(md)}\n\n"
+    tail = f"\n\n[truncated: continue with get_ui_md(report_id, start={max_chars})]" if len(md) > max_chars else ""
+    return head + md[:max_chars] + tail
+
+
+@mcp.tool()
+def get_ui_md(report_id: str, start: int = 0, max_chars: int = 40000) -> str:
+    """Read the saved UI description (ui.md) of a scanned page in chunks. Use start to continue where the previous chunk ended."""
+    path = _report_dir(report_id) / "ui.md"
+    if not path.is_file():
+        raise ValueError(f"No ui.md saved for '{report_id}' (only pages scanned with the web UI reader have it)")
+    md = path.read_text(encoding="utf-8", errors="replace")
+    chunk = md[start : start + max_chars]
+    end = start + len(chunk)
+    return chunk + (f"\n\n[next: start={end}]" if end < len(md) else "")
+
+
+@mcp.tool()
 def get_markdown(report_id: str, start: int = 0, max_chars: int = 40000) -> str:
     """Read the saved Markdown (page.md) of a scraped page in chunks. Use start to continue where the previous chunk ended."""
     path = _report_dir(report_id) / "page.md"

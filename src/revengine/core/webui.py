@@ -239,7 +239,7 @@ DEFS = r"""
   const HK = ['opacity', 'transform', 'scale', 'translate', 'color', 'background', 'shadow', 'filter', 'border', 'outline', 'textDecoration', 'width', 'height', 'bgSize', 'bgPos', 'clipPath'];
   const HS = (e) => {
     const c = getComputedStyle(e);
-    return { opacity: c.opacity, transform: c.transform, scale: c.scale, translate: c.translate, color: c.color, background: c.backgroundColor, shadow: c.boxShadow, filter: c.filter, border: c.borderTopColor, outline: c.outlineStyle + ' ' + c.outlineColor, textDecoration: c.textDecorationLine, width: c.width, height: c.height, bgSize: c.backgroundSize, bgPos: c.backgroundPosition, clipPath: c.clipPath };
+    return { opacity: c.opacity, transform: c.transform, scale: c.scale, translate: c.translate, color: c.color, background: c.backgroundColor, shadow: c.boxShadow, filter: c.filter, border: c.borderTopWidth === '0px' ? 'none' : c.borderTopColor, outline: c.outlineStyle === 'none' ? 'none' : c.outlineStyle + ' ' + c.outlineColor, textDecoration: c.textDecorationLine, width: c.width, height: c.height, bgSize: c.backgroundSize, bgPos: c.backgroundPosition, clipPath: c.clipPath };
   };
   window.__rvHoverTargets = async () => {
     window.scrollTo(0, 0); await sleep(300);
@@ -922,7 +922,7 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
                 if not aim:
                     continue
                 cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
-                time.sleep(0.25)
+                time.sleep(max(0.25, float(t.get("wait", 450)) / 1000))
                 cdp.js(f"window.__rvHoverBefore({t['i']})")
                 cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=aim["x"], y=aim["y"])
                 time.sleep(float(t.get("wait", 450)) / 1000)
