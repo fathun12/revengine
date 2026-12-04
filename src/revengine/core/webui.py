@@ -1540,10 +1540,17 @@ def _shrink_mobile(text: str, min_len: int = 60) -> tuple[str, int, int]:
     lines = text.split("\n")
     sect = ""
     desk: dict[str, str] = {}
+    cdesk: dict[str, str] = {}
     count = saved = 0
     for i, line in enumerate(lines):
-        if line.startswith("#"):
-            sect = "desktop" if line.startswith("## Desktop 1366x768") else "mobile" if line.startswith("## Mobile 390x844") else ""
+        if line.startswith("# ") or line.startswith("## "):
+            sect = (
+                "desktop" if line.startswith("## Desktop 1366x768")
+                else "mobile" if line.startswith("## Mobile 390x844")
+                else "clickd" if line.startswith("## Klik terukur 1366x768")
+                else "clickm" if line.startswith("## Klik terukur Mobile 390x844")
+                else ""
+            )
             continue
         if not sect:
             continue
@@ -1554,8 +1561,16 @@ def _shrink_mobile(text: str, min_len: int = 60) -> tuple[str, int, int]:
         key = sel + rest
         if sect == "desktop":
             desk.setdefault(key, xy)
-        elif len(rest) >= min_len and key in desk:
-            new = f"{ind}{sel} [{xy} {wh}] (isi sama dengan Desktop [{desk[key]}])"
+        elif sect == "clickd":
+            cdesk.setdefault(key, xy)
+        elif len(rest) >= min_len and sect in ("mobile", "clickm"):
+            if sect == "clickm" and key in cdesk:
+                ref = f"klik Desktop [{cdesk[key]}]"
+            elif key in desk:
+                ref = f"Desktop [{desk[key]}]"
+            else:
+                continue
+            new = f"{ind}{sel} [{xy} {wh}] (isi sama dengan {ref})"
             saved += len(line) - len(new)
             count += 1
             lines[i] = new
@@ -1615,7 +1630,7 @@ def ai_package(folder, out_dir) -> "Path":
     if mcount:
         note += (
             f"\nCatatan Mobile: {mcount} baris pohon Mobile yang propertinya sama persis dengan baris Desktop diringkas jadi "
-            "\"(isi sama dengan Desktop [x,y])\": salin properti dari baris Desktop ber-selector dan posisi itu; kotak [x,y WxH] di baris Mobile tetap berlaku.\n\n"
+            "\"(isi sama dengan Desktop [x,y])\": salin properti dari baris Desktop ber-selector dan posisi itu (\"klik Desktop\" = baris yang sama di bagian Klik terukur Desktop); kotak [x,y WxH] di baris Mobile tetap berlaku.\n\n"
         )
     if kcount:
         note += (

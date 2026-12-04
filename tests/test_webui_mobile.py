@@ -32,3 +32,15 @@ def test_ai_package_notes_mobile_pointers(tmp_path):
     text = webui.ai_package(folder, tmp_path / "out").read_text(encoding="utf-8")
     assert "(isi sama dengan Desktop [10,20])" in text
     assert "Catatan Mobile: 1 baris" in text
+
+
+def test_shrink_mobile_points_click_lines_to_desktop_click():
+    text = "\n".join([
+        "## Klik terukur 1366x768 (x)", '### button "A"', "```", D, "```",
+        "## Klik terukur Mobile 390x844 (x)", '### button "A"', "```", M, "```",
+    ])
+    out, n, saved = webui._shrink_mobile(text)
+    lines = out.split("\n")
+    assert "    div.card [5,6 200x80] (isi sama dengan klik Desktop [10,20])" in lines
+    assert lines.count(D) == 1
+    assert n == 1 and saved > 0
