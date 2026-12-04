@@ -1291,6 +1291,9 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
             cdp.js(_CLICK_SEL + "  all[" + str(i) + "].scrollIntoView({block: 'center'}); return 'ok';\n})()")
             time.sleep(1.2)
             before = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
+            time.sleep(1.0)
+            settled = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
+            local = drift + tuple(_dark_diff(before, settled, 100000))
             s0 = cdp.js(_SCROLLS)
             cdp.js(_CLICK_SEL + "  all[" + str(i) + "].click(); return 'ok';\n})()")
             time.sleep(1.2)
@@ -1298,7 +1301,7 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
             s1 = cdp.js(_SCROLLS)
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             continue
-        diff = _dark_diff(before, after, 25, drift)
+        diff = _dark_diff(before, after, 25, local)
         if s0 != s1:
             diff.append(f"scrollLeft {s0} -> {s1}")
         out.append(f"### {c.get('sel')} \"{c.get('text')}\"")
