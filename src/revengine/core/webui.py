@@ -1499,6 +1499,30 @@ _MOTION = r"""
     var tdata = new Map();
     window.__rvTextData = tdata;
     var t0 = performance.now();
+    var mdata = new Map();
+    window.__rvTextMut = mdata;
+    window.__rvMutN = 0;
+    function note(list) {
+      var t = Math.round(performance.now() - t0), seen = new Set();
+      for (var i = 0; i < list.length; i++) {
+        var m = list[i];
+        var el = m.type === 'characterData' ? m.target.parentElement : m.target;
+        if (!el || el.nodeType !== 1 || seen.has(el)) continue;
+        seen.add(el);
+        window.__rvMutN++;
+        if (SKIP[el.tagName] || el === document.body || el === document.documentElement || !el.firstElementChild) continue;
+        var r = el.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+        var tx = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        var me = mdata.get(el);
+        if (!me) { me = {n: nm(el), r: []}; mdata.set(el, me); }
+        if (me.r.length < 400 && (!me.r.length || me.r[me.r.length - 1][1] !== tx)) me.r.push([t, tx]);
+      }
+    }
+    if (window.__rvTextObs) window.__rvTextObs.disconnect();
+    window.__rvTextObs = new MutationObserver(note);
+    window.__rvTextNote = note;
+    window.__rvTextObs.observe(document.body || document.documentElement, {childList: true, characterData: true, subtree: true});
     function tick() {
       var t = Math.round(performance.now() - t0), vh = innerHeight, vw = innerWidth;
       var all = document.body ? document.body.querySelectorAll('*') : [];
@@ -1548,7 +1572,10 @@ _MOTION = r"""
   };
   window.__rvTextEnd = function () {
     var out = [];
-    (window.__rvTextData || new Map()).forEach(function (e) { if (e.r.length > 1) out.push({n: e.n, r: e.r}); });
+    if (window.__rvTextObs && window.__rvTextNote) { window.__rvTextNote(window.__rvTextObs.takeRecords()); window.__rvTextObs.disconnect(); }
+    [window.__rvTextData, window.__rvTextMut].forEach(function (mp) {
+      (mp || new Map()).forEach(function (e) { if (e.r.length > 1) out.push({n: e.n, r: e.r}); });
+    });
     out.sort(function (a, b) { return b.r.length - a.r.length; });
     return JSON.stringify(out.slice(0, 40));
   };
@@ -1773,9 +1800,28 @@ def _text_lines(raw, limit: int = 8, samples: int = 10) -> list[str]:
 
 def _text_seen(cdp) -> str:
     try:
-        return str(int(cdp.js("window.__rvTextData ? window.__rvTextData.size : -1")))
+        v = str(cdp.js("(window.__rvTextData ? window.__rvTextData.size : -1) + '/' + (window.__rvMutN || 0)"))
     except Exception:
         return "?"
+    return v if "/" in v and v.replace("/", "").lstrip("-").isdigit() else "?"
+
+
+def _stage_ys(cdp, ys: list[int], v: int, max_y: int, extra: int = 6) -> list[int]:
+    """Add scroll positions that show a demo stage fully when no regular position does."""
+    try:
+        boxes = json.loads(cdp.js("JSON.stringify(Array.from(document.querySelectorAll('[class*=stage]')).map(function (e) { var r = e.getBoundingClientRect(); return [Math.round(r.top + scrollY), Math.round(r.height)]; }).filter(function (b) { return b[1] >= 150 && b[1] <= 900; }))"))
+    except Exception:
+        return ys
+    out = list(ys)
+    added = 0
+    for top, h in sorted(boxes):
+        if added >= extra or h > v:
+            continue
+        if any(y <= top and top + h <= y + v for y in out):
+            continue
+        out.append(min(max(top + h // 2 - v // 2, 0), max_y))
+        added += 1
+    return sorted(set(out))
 
 
 def _motion_scan(cdp, landed: str, settle: float) -> list[str]:
@@ -1793,6 +1839,7 @@ def _motion_scan(cdp, landed: str, settle: float) -> list[str]:
     max_y = max(int(meta["h"]) - v, 0)
     n = min(_MOTION_POS, math.ceil(max_y / v) + 1) if max_y else 1
     ys = [round(i * max_y / (n - 1)) for i in range(n)] if n > 1 else [0]
+    ys = _stage_ys(cdp, ys, v, max_y)
     out: list[str] = []
     seen: list[str] = []
     for y in ys:
