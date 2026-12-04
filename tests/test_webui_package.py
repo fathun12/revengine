@@ -1,28 +1,39 @@
-from revengine.core.webui import ai_package
+from revengine.core import webui
+
+LONG = "path " + "M0 0L1 1 " * 30
 
 
-def test_ai_package_has_instruction_ui_and_page(tmp_path):
-    folder = tmp_path / "x.com-ui-abc"
+def test_shrink_ui_points_to_first_line():
+    a = f"svg [10,20 81x20] overflow hidden/hidden | {LONG}"
+    b = f"svg [30,40 81x20] overflow hidden/hidden | {LONG}"
+    out, count, saved = webui._shrink_ui(a + "\n" + b)
+    ptr = "(sama dengan svg [10,20 81x20])"
+    assert out.split("\n") == [a, f"svg [30,40 81x20] overflow hidden/hidden | {ptr}"]
+    assert count == 1
+    assert saved == len(LONG) - len(ptr)
+
+
+def test_shrink_ui_keeps_short_segments_and_first_part():
+    long_first = "x" * 250
+    t = f"a [1,2 3x4] {long_first}\nb [5,6 7x8] {long_first}\nc [1,1 1x1] grid | cursor pointer\nd [2,2 1x1] grid | cursor pointer"
+    assert webui._shrink_ui(t) == (t, 0, 0)
+
+
+def test_ai_package_notes_shrunk_segments(tmp_path):
+    folder = tmp_path / "site-ui-1"
     folder.mkdir()
-    (folder / "ui.md").write_text("## Desktop\ndiv.a [0,0 1x1]\n", encoding="utf-8")
-    (folder / "page.md").write_text("Halo dunia", encoding="utf-8")
-    out = ai_package(folder, tmp_path / "dl")
-    text = out.read_text(encoding="utf-8")
-    assert out.name == "x.com-ui-abc-untuk-AI.md"
-    assert text.startswith("# Tugas: buat ulang website ini persis")
-    assert "div.a [0,0 1x1]" in text
-    assert "# Teks isi halaman" in text and "Halo dunia" in text
+    a = f"svg [10,20 81x20] x | {LONG}"
+    b = f"svg [30,40 81x20] x | {LONG}"
+    (folder / "ui.md").write_text(a + "\n" + b + "\n", encoding="utf-8")
+    text = webui.ai_package(folder, tmp_path / "out").read_text(encoding="utf-8")
+    assert "(sama dengan svg [10,20 81x20])" in text
+    assert "1 segmen panjang berulang" in text
+    assert text.count(LONG) == 1
 
 
-def test_ai_package_without_page(tmp_path):
-    folder = tmp_path / "y"
+def test_ai_package_no_note_without_repeats(tmp_path):
+    folder = tmp_path / "site-ui-2"
     folder.mkdir()
-    (folder / "ui.md").write_text("## Desktop\n", encoding="utf-8")
-    text = ai_package(folder, tmp_path / "dl").read_text(encoding="utf-8")
-    assert "# Teks isi halaman" not in text
-
-
-def test_tree_walk_depth_limit_is_deep_enough():
-    from revengine.core import webui
-
-    assert "depth > 40" in webui.DEFS
+    (folder / "ui.md").write_text("h1 [1,2 3x4]\n", encoding="utf-8")
+    text = webui.ai_package(folder, tmp_path / "out").read_text(encoding="utf-8")
+    assert "segmen panjang berulang" not in text

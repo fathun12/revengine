@@ -1423,14 +1423,48 @@ Aturan:
 """
 
 
+def _shrink_ui(text: str, min_len: int = 200) -> tuple[str, int, int]:
+    """Replace a long ' | ' segment that already appeared in an earlier line with a short pointer; returns (text, segments replaced, characters saved)."""
+    seen: dict[str, str] = {}
+    out: list[str] = []
+    count = saved = 0
+    for line in text.split("\n"):
+        parts = line.split(" | ") if len(line) >= min_len else []
+        if len(parts) < 2:
+            out.append(line)
+            continue
+        p0 = parts[0].strip()
+        k = p0.find("]")
+        head = p0[: k + 1] if k > 0 else p0[:40]
+        for i in range(1, len(parts)):
+            seg = parts[i]
+            if len(seg) < min_len:
+                continue
+            if seg in seen:
+                ptr = f"(sama dengan {seen[seg]})"
+                saved += len(seg) - len(ptr)
+                count += 1
+                parts[i] = ptr
+            else:
+                seen[seg] = head
+        out.append(" | ".join(parts))
+    return "\n".join(out), count, saved
+
+
 def ai_package(folder, out_dir) -> "Path":
     """Write one Markdown file (instruction + ui.md + page text) that an AI can use to rebuild the page."""
     from pathlib import Path
 
     folder, out_dir = Path(folder), Path(out_dir)
-    ui = (folder / "ui.md").read_text(encoding="utf-8")
+    ui, count, saved = _shrink_ui((folder / "ui.md").read_text(encoding="utf-8"))
     page = folder / "page.md"
-    text = AI_HEADER + ui
+    note = ""
+    if count:
+        note = (
+            f"\nCatatan ukuran: {count} segmen panjang berulang diringkas (hemat {saved // 1024} KB). "
+            "Penunjuk \"(sama dengan <selector [kotak]>)\" berarti isi segmen itu sama persis dengan segmen pada baris ber-selector itu yang muncul lebih dulu; salin isinya dari sana.\n\n"
+        )
+    text = AI_HEADER + note + ui
     if page.is_file():
         text += "\n\n# Teks isi halaman\n\n" + page.read_text(encoding="utf-8")
     out_dir.mkdir(parents=True, exist_ok=True)
