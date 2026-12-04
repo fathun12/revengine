@@ -237,10 +237,10 @@ DEFS = r"""
     return JSON.stringify({ tracked: tracked.length, detached, reveals: res.slice(0, 300) });
   };
   let hov = [];
-  const HK = ['opacity', 'transform', 'scale', 'translate', 'color', 'background', 'shadow', 'filter', 'border', 'outline', 'textDecoration', 'width', 'height'];
+  const HK = ['opacity', 'transform', 'scale', 'translate', 'color', 'background', 'shadow', 'filter', 'border', 'outline', 'textDecoration', 'width', 'height', 'bgSize', 'bgPos', 'clipPath'];
   const HS = (e) => {
     const c = getComputedStyle(e);
-    return { opacity: c.opacity, transform: c.transform, scale: c.scale, translate: c.translate, color: c.color, background: c.backgroundColor, shadow: c.boxShadow, filter: c.filter, border: c.borderTopColor, outline: c.outlineStyle + ' ' + c.outlineColor, textDecoration: c.textDecorationLine, width: c.width, height: c.height };
+    return { opacity: c.opacity, transform: c.transform, scale: c.scale, translate: c.translate, color: c.color, background: c.backgroundColor, shadow: c.boxShadow, filter: c.filter, border: c.borderTopColor, outline: c.outlineStyle + ' ' + c.outlineColor, textDecoration: c.textDecorationLine, width: c.width, height: c.height, bgSize: c.backgroundSize, bgPos: c.backgroundPosition, clipPath: c.clipPath };
   };
   window.__rvHoverTargets = async () => {
     window.scrollTo(0, 0); await sleep(300);
@@ -281,7 +281,20 @@ DEFS = r"""
     if (!c.content || c.content === 'none' || c.content === 'normal') return null;
     return { opacity: c.opacity, transform: c.transform, width: c.width, height: c.height, background: c.backgroundColor, color: c.color, shadow: c.boxShadow, left: c.left, top: c.top };
   };
-  window.__rvHoverBefore = (i) => { hov[i].b = HS(hov[i].e); hov[i].pb = { '::before': PS(hov[i].e, '::before'), '::after': PS(hov[i].e, '::after') }; return 'ok'; };
+  const kidsOf = (root) => {
+    const out = [], seenK = new Set();
+    for (const k of root.querySelectorAll('*')) {
+      if (out.length >= 40) break;
+      if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|BR|SOURCE|TRACK)$/.test(k.tagName.toUpperCase())) continue;
+      if (getComputedStyle(k).display === 'none') continue;
+      const s = sel(k);
+      if (seenK.has(s)) continue;
+      seenK.add(s);
+      out.push({ e: k, s, b: HS(k), pb: { '::before': PS(k, '::before'), '::after': PS(k, '::after') } });
+    }
+    return out;
+  };
+  window.__rvHoverBefore = (i) => { hov[i].b = HS(hov[i].e); hov[i].pb = { '::before': PS(hov[i].e, '::before'), '::after': PS(hov[i].e, '::after') }; hov[i].kids = kidsOf(hov[i].e); return 'ok'; };
   window.__rvHoverAfter = (i) => {
     const h = hov[i], a = HS(h.e), c = getComputedStyle(h.e), changed = {};
     for (const k of HK) { if (a[k] !== h.b[k]) changed[k] = [String(h.b[k]).slice(0, 80), String(a[k]).slice(0, 80)]; }
@@ -294,8 +307,22 @@ DEFS = r"""
       else for (const k of PK) { if (pb[k] !== pa[k]) d[k] = [String(pb[k]).slice(0, 80), String(pa[k]).slice(0, 80)]; }
       if (Object.keys(d).length) pseudo[p] = d;
     }
-    const bx = h.e.getBoundingClientRect();
-    return JSON.stringify({ sel: h.s, box: [Math.round(bx.left), Math.round(bx.top + window.scrollY), Math.round(bx.width), Math.round(bx.height)], changed, pseudo, transition: c.transitionProperty + ' ' + c.transitionDuration + ' ' + c.transitionTimingFunction });
+    const rect = (x) => { const r = x.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top + window.scrollY), Math.round(r.width), Math.round(r.height)]; };
+    const kids = [];
+    for (const kd of h.kids || []) {
+      const ka = HS(kd.e), kc = {}, kp = {};
+      for (const key of HK) { if (ka[key] !== kd.b[key]) kc[key] = [String(kd.b[key]).slice(0, 80), String(ka[key]).slice(0, 80)]; }
+      for (const p of ['::before', '::after']) {
+        const pb = kd.pb[p], pa = PS(kd.e, p);
+        if (!pb && !pa) continue;
+        const d = {};
+        if (!pb || !pa) d.ada = [pb ? 'ada' : 'tidak ada', pa ? 'ada' : 'tidak ada'];
+        else for (const key of PK) { if (pb[key] !== pa[key]) d[key] = [String(pb[key]).slice(0, 80), String(pa[key]).slice(0, 80)]; }
+        if (Object.keys(d).length) kp[p] = d;
+      }
+      if (Object.keys(kc).length || Object.keys(kp).length) kids.push({ sel: kd.s, box: rect(kd.e), changed: kc, pseudo: kp });
+    }
+    return JSON.stringify({ sel: h.s, box: rect(h.e), changed, pseudo, kids, transition: c.transitionProperty + ' ' + c.transitionDuration + ' ' + c.transitionTimingFunction });
   };
   window.__rvUiTree = () => {
     const NL = String.fromCharCode(10);
@@ -1166,9 +1193,11 @@ def _ui_behavior(final, hovers) -> list[str]:
     def where(box):
         return f" [{box[0]},{box[1]} {box[2]}x{box[3]}]" if box and len(box) == 4 else ""
 
+    names = {"o": "opacity", "t": "transform", "v": "visibility", "f": "filter", "p": "clip-path", "bgSize": "background-size", "bgPos": "background-position", "clipPath": "clip-path", "textDecoration": "text-decoration"}
+
     def delta(a, b):
         if isinstance(a, dict) and isinstance(b, dict):
-            return "; ".join(f"{k} {a.get(k)} -> {b.get(k)}" for k in b if a.get(k) != b.get(k))
+            return "; ".join(f"{names.get(k, k)} {a.get(k)} -> {b.get(k)}" for k in b if a.get(k) != b.get(k)) or "berubah saat gulir lalu kembali ke nilai awal"
         return f"{a} -> {b}"
 
     def fold(lines):
@@ -1186,11 +1215,19 @@ def _ui_behavior(final, hovers) -> list[str]:
         rev.append(f"- {r.get('el')}{where(r.get('box'))} | {r.get('kind')} | mulai langkah gulir {r.get('first')} | {delta(r.get('from'), r.get('to'))}{kelas} | {back}")
     hov = []
     for h in hovers or []:
-        parts = [f"{k} {v[0]} -> {v[1]}" for k, v in (h.get("changed") or {}).items()]
+        parts = [f"{names.get(k, k)} {v[0]} -> {v[1]}" for k, v in (h.get("changed") or {}).items()]
         for p, d in (h.get("pseudo") or {}).items():
-            parts += [f"{p} {k} {v[0]} -> {v[1]}" for k, v in d.items()]
-        if parts:
-            hov.append(f"- {h.get('sel')}{where(h.get('box'))} | " + "; ".join(parts) + f" | transisi {h.get('transition', '')}")
+            parts += [f"{p} {names.get(k, k)} {v[0]} -> {v[1]}" for k, v in d.items()]
+        kid_lines = []
+        for kd in h.get("kids") or []:
+            kp = [f"{names.get(k, k)} {v[0]} -> {v[1]}" for k, v in (kd.get("changed") or {}).items()]
+            for p, d in (kd.get("pseudo") or {}).items():
+                kp += [f"{p} {names.get(k, k)} {v[0]} -> {v[1]}" for k, v in d.items()]
+            if kp:
+                kid_lines.append(f"  - anak {kd.get('sel')}{where(kd.get('box'))} | " + "; ".join(kp))
+        if parts or kid_lines:
+            hov.append(f"- {h.get('sel')}{where(h.get('box'))} | " + ("; ".join(parts) or "tanpa perubahan sendiri") + f" | transisi {h.get('transition', '')}")
+            hov += kid_lines
     out: list[str] = []
     if rev:
         out += ["## Reveal terukur saat gulir (selector [x,y lebarxtinggi] | jenis | langkah gulir | dari -> ke)"] + fold(rev) + [""]
@@ -1602,7 +1639,7 @@ def build_report(url: str, prep: dict, steps: list[dict], final: dict, shot_name
                 "Efek hover", headline=f"{len(changed)} dari {len(hovers)} elemen berubah saat hover",
                 summary=[f"Diuji {len(hovers)} elemen; {len(changed)} berubah. Aturan :hover yang tertulis di CSS: {len(hrules)}"] + hrows[:15] + ([] if hrows else ["Tidak ada perubahan gaya terlihat pada elemen yang diuji"]) + [f"CSS :hover | {r}" for r in hrules[:15]],
                 detail=hrows + [f"{h['sel']} | tanpa perubahan | transisi: {_short(h.get('transition', '-'), 60)}" for h in hovers if not (h.get("changed") or h.get("pseudo"))] + [f"CSS :hover | {r}" for r in hrules], source="kursor digerakkan ke tengah tiap elemen (tanpa klik), lalu gaya sebelum dan sesudah dibandingkan",
-                limit="elemen uji dipilih dari yang terlihat di layar awal (maksimal 20, disebar per area layar); aturan :hover dibaca dengan regex dari teks CSS (perkiraan, hover yang diatur JavaScript tidak terbaca); ::before/::after milik elemen yang di-hover ikut diukur (hanya bila content bukan none); efek pada elemen anak tidak terukur oleh uji kursor",
+                limit="elemen uji dipilih dari yang terlihat di layar awal (maksimal 20, disebar per area layar); aturan :hover dibaca dengan regex dari teks CSS (perkiraan, hover yang diatur JavaScript tidak terbaca); ::before/::after milik elemen yang di-hover ikut diukur (hanya bila content bukan none); efek pada elemen anak diukur untuk maksimal 40 keturunan tiap elemen uji (tampil di ui.md)",
                 finding="pengamatan",
             )
         )

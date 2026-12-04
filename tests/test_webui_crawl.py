@@ -343,6 +343,12 @@ def test_ui_behavior_sections():
     assert "opacity 0 -> 1" in md and "(x2)" in md and "a.b [5,6 7x8]" in md and "Hover terukur" in md
 
 
+def test_ui_behavior_child_hover():
+    hovers = [{"sel": "a.card", "box": [1, 2, 3, 4], "changed": {}, "pseudo": {}, "transition": "all 0.7s", "kids": [{"sel": "span.site-ul", "box": [5, 6, 7, 8], "changed": {"bgSize": ["0% 1px", "100% 1px"]}, "pseudo": {}}]}]
+    md = webui._ui_markdown("https://a.com/", {}, "", "", {"reveals": []}, hovers)
+    assert "anak span.site-ul [5,6 7x8]" in md and "background-size 0% 1px -> 100% 1px" in md and "a.card" in md
+
+
 def test_mcp_markdown_tools(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
