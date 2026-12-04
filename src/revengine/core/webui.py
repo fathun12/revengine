@@ -1040,6 +1040,11 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
             click_md = _click_states(cdp, landed, settle)
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             click_md = []
+        motion_md: list[str] = []
+        try:
+            motion_md = _motion_scan(cdp, landed, settle)
+        except (RuntimeError, TimeoutError, ValueError, KeyError):
+            motion_md = []
     finally:
         if cdp is not None:
             cdp.close()
@@ -1053,6 +1058,8 @@ def capture_full(url: str, allow_local: bool = False, settle: float = 1.5) -> tu
         report.ui_md += "\n".join(["", "## Desktop setelah digulir (baris yang baru muncul atau berubah saat halaman digulir: elemen yang dipasang belakangan dan animasi JavaScript)", "```"] + scroll_new + ["```", ""]) + "\n"
     if click_md:
         report.ui_md += "\n".join(click_md) + "\n"
+    if motion_md:
+        report.ui_md += "\n".join(motion_md) + "\n"
     if landed.rstrip("/") != url.rstrip("/"):
         report.source_url = f"{url} (dialihkan ke {landed})"
     report.workdir = WORKSPACE / report.report_id
@@ -1322,6 +1329,7 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
         time.sleep(settle + 1.0)
         cdp.js(DEFS)
         cdp.js(_MOUNT)
+        cdp.js(_MOTION)
         return json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
 
     base = load()
@@ -1342,32 +1350,37 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
             settled = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
             local = drift + tuple(_dark_diff(before, settled, 100000))
             s0 = cdp.js(_SCROLLS)
+            cdp.js("window.__rvMotionStart(1900, 100)")
             cdp.js(_CLICK_SEL + "  all[" + str(i) + "].click(); return 'ok';\n})()")
             time.sleep(1.2)
             after = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
             s1 = cdp.js(_SCROLLS)
+            time.sleep(0.7)
+            mo = _motion_lines(cdp.js("window.__rvMotionEnd()"))
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             continue
         noisy = {ln.strip().split(" [", 1)[0] for ln in local} | rows
         diff = [ln for ln in _dark_diff(before, after, 400, local) if ln.strip().split(" [", 1)[0] not in noisy][:60]
         if s0 != s1:
             diff.append(f"scrollLeft {s0} -> {s1}")
-        results.append((c, diff))
+        results.append((c, diff, mo))
     def rk(ln: str) -> str:
         return re.sub(r"\[-?\d+,-?\d+ \d+x\d+\]", "[]", re.sub(r"\s\"[^\"]*\"$", "", ln.strip()))
 
     freq: dict[str, int] = {}
-    for _, d in results:
+    for _, d, _m in results:
         for k in {rk(ln) for ln in d if not ln.startswith("scrollLeft")}:
             freq[k] = freq.get(k, 0) + 1
     common = {k for k, v in freq.items() if len(results) >= 4 and v >= max(4, len(results) // 3)}
-    for c, d in results:
+    for c, d, m in results:
         d = [ln for ln in d if ln.startswith("scrollLeft") or rk(ln) not in common][:60]
         out.append(f"### {c.get('sel')} \"{c.get('text')}\"")
         if d:
             out += ["```"] + [ln[:200] for ln in d] + ["```"]
         else:
             out.append("tanpa perubahan pohon")
+        if m:
+            out += ["gerak (waktu ms: x,y LxT, o=opacity, T=translate, S=skala, R=rotasi perkiraan):", "```"] + m + ["```"]
     if not out:
         return []
     head = ["", "## Klik terukur 1366x768 (button, role=button, role=tab, summary, aria-expanded/aria-controls; tanpa form dan link; muat ulang tiap klik; hanya baris pohon yang baru atau berubah, posisi dan teks isi diabaikan)"]
@@ -1439,6 +1452,145 @@ def ui_stats(folder) -> str:
     g = counts.get
     return (f"Desktop {g('Desktop', 0)} elemen | Mobile {g('Mobile', 0)} | mode gelap {g('Mode', 0)} baris beda | "
             f"reveal {g('Reveal', 0)} | hover {g('Hover', 0)} | klik {g('Klik', 0)} | svg {svg} | visibility hidden {hidden}")
+
+
+_MOTION = r"""
+(function () {
+  var SKIP = {SCRIPT: 1, STYLE: 1, LINK: 1, META: 1, NOSCRIPT: 1, BR: 1};
+  function nm(el) {
+    var s = el.tagName.toLowerCase();
+    var c = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 2);
+    return c.length ? s + '.' + c.join('.') : s;
+  }
+  function tf(v) {
+    if (!v || v === 'none') return '';
+    var m = v.match(/matrix(3d)?\(([^)]*)\)/);
+    if (!m) return v.slice(0, 60);
+    var a = m[2].split(',').map(parseFloat);
+    var r = function (x) { return Math.round(x); };
+    var d = 180 / Math.PI;
+    if (m[1]) {
+      var s = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) || 1;
+      return 'T ' + r(a[12]) + ',' + r(a[13]) + ',' + r(a[14]) + ' S ' + (Math.round(s * 100) / 100)
+        + ' R ' + r(Math.atan2(a[6], a[10]) * d) + ',' + r(Math.asin(Math.max(-1, Math.min(1, -a[2] / s))) * d) + ',' + r(Math.atan2(a[1], a[0]) * d);
+    }
+    var s2 = Math.sqrt(a[0] * a[0] + a[1] * a[1]);
+    return 'T ' + r(a[4]) + ',' + r(a[5]) + ' S ' + (Math.round(s2 * 100) / 100) + ' R ' + r(Math.atan2(a[1], a[0]) * d);
+  }
+  window.__rvMotionStart = function (ms, every) {
+    var data = new Map();
+    var t0 = performance.now();
+    function tick() {
+      var t = Math.round(performance.now() - t0), vh = innerHeight, vw = innerWidth;
+      var all = document.body ? document.body.querySelectorAll('*') : [];
+      for (var i = 0; i < all.length; i++) {
+        var el = all[i];
+        if (SKIP[el.tagName]) continue;
+        if (el.tagName.toLowerCase() !== 'svg' && el.closest('svg')) continue;
+        var r = el.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) continue;
+        var cs = getComputedStyle(el);
+        var e = data.get(el);
+        if (!e) { e = {n: nm(el), r: []}; data.set(el, e); }
+        e.r.push([t, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), Math.round(parseFloat(cs.opacity) * 100) / 100, tf(cs.transform)]);
+      }
+    }
+    window.__rvMotionData = data;
+    clearInterval(window.__rvMotionId);
+    tick();
+    window.__rvMotionId = setInterval(tick, every);
+    setTimeout(function () { clearInterval(window.__rvMotionId); }, ms);
+    return 'ok';
+  };
+  window.__rvMotionEnd = function () {
+    clearInterval(window.__rvMotionId);
+    var out = [];
+    (window.__rvMotionData || new Map()).forEach(function (e) {
+      var sig = {}, n = 0, d = 0, i;
+      for (i = 0; i < e.r.length; i++) {
+        var k = e.r[i].slice(1).join('|');
+        if (!sig[k]) { sig[k] = 1; n++; }
+        if (i) d += Math.abs(e.r[i][1] - e.r[i - 1][1]) + Math.abs(e.r[i][2] - e.r[i - 1][2]) + Math.abs(e.r[i][3] - e.r[i - 1][3]) + Math.abs(e.r[i][4] - e.r[i - 1][4]);
+      }
+      if (n > 1) out.push({n: e.n, d: d, r: e.r});
+    });
+    out.sort(function (a, b) { return b.d - a.d; });
+    return JSON.stringify(out.slice(0, 300));
+  };
+  return 'ok';
+})()
+"""
+_MOTION_POS = 10
+
+
+def _motion_lines(raw, keep: int = 3, limit: int = 12, samples: int = 8) -> list[str]:
+    """Moving elements as short time series (t ms, x,y WxH, opacity, transform); rows with the same selector fold after `keep`."""
+    try:
+        items = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    out: list[str] = []
+    seen: dict[str, int] = {}
+    folded: dict[str, int] = {}
+    for it in items:
+        name = it.get("n", "?")
+        seen[name] = seen.get(name, 0) + 1
+        if seen[name] > keep or len(out) >= limit:
+            folded[name] = folded.get(name, 0) + 1
+            continue
+        rows: list = []
+        for r in it.get("r", []):
+            if not rows or r[1:] != rows[-1][1:]:
+                rows.append(r)
+        if len(rows) > samples:
+            rows = [rows[round(k * (len(rows) - 1) / (samples - 1))] for k in range(samples)]
+        cells = []
+        for t, x, y, w, h, o, tr in rows:
+            cells.append(f"{t}: {x},{y} {w}x{h}" + (f" o{o:g}" if o != 1 else "") + (f" {tr}" if tr else ""))
+        out.append(f"{name} | " + " | ".join(cells))
+    out += [f"... +{n} {s} bergerak serupa" for s, n in folded.items()]
+    return out
+
+
+def _motion_scan(cdp, landed: str, settle: float) -> list[str]:
+    cdp.events[:] = [e for e in cdp.events if e != "Page.loadEventFired"]
+    nav = cdp.call("Page.navigate", url=landed)
+    if nav.get("errorText"):
+        raise ValueError(nav["errorText"])
+    cdp.wait("Page.loadEventFired", LOAD_TIMEOUT)
+    time.sleep(settle + 1.0)
+    cdp.js(DEFS)
+    cdp.js(_MOUNT)
+    cdp.js(_MOTION)
+    meta = json.loads(cdp.js("JSON.stringify({h: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0), v: innerHeight, w: innerWidth})"))
+    v, w = max(int(meta["v"]), 1), max(int(meta["w"]), 1)
+    max_y = max(int(meta["h"]) - v, 0)
+    n = min(_MOTION_POS, math.ceil(max_y / v) + 1) if max_y else 1
+    ys = [round(i * max_y / (n - 1)) for i in range(n)] if n > 1 else [0]
+    out: list[str] = []
+    for y in ys:
+        cdp.js("window.scrollTo({top: " + str(y) + ", behavior: 'instant'})")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
+        time.sleep(0.9)
+        cdp.js("window.__rvMotionStart(1200, 100)")
+        time.sleep(1.5)
+        idle = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+        cdp.js("window.__rvMotionStart(1900, 100)")
+        for k in range(2, 11):
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=w * k // 12, y=v // 2)
+            time.sleep(0.15)
+        time.sleep(0.5)
+        move = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+        if idle or move:
+            out.append(f"### gulir y={y}")
+        if idle:
+            out += ["gerak sendiri setelah gulir (animasi masuk, autoplay, ticker):", "```"] + idle + ["```"]
+        if move:
+            out += [f"kursor bergerak kiri ke kanan di y={v // 2}, x {w * 2 // 12} sampai {w * 10 // 12}, 150 ms per langkah:", "```"] + move + ["```"]
+    if not out:
+        return []
+    head = ["", "## Gerak terukur 1366x768 (cuplikan tiap 100 ms: waktu ms: x,y LxT, o=opacity, T=translate, S=skala, R=rotasi perkiraan; hanya elemen di layar yang berubah)"]
+    return head + out + [""]
 
 
 def _repeated(tree: str) -> set[str]:
