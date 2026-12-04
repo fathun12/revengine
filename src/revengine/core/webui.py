@@ -1488,6 +1488,7 @@ Aturan:
 14. Baris "atribut tombol sebelum klik" memuat atribut tombol saat halaman baru dimuat (misalnya aria-pressed=true berarti mode itu sudah aktif sejak awal). Blok "(setelah klik saudara ...)" adalah klik pada tombol itu setelah mode lain dipilih: pakai untuk transisi masuk ke mode tersebut.
 15. Bagian "Hover item menu" memuat gerak dan perubahan teks tiap item menu saat kursor masuk dan keluar (misalnya ScrambleText: huruf diacak lalu kembali): tiru urutan teks dan lamanya.
 16. Bagian "Klik terukur Mobile 390x844" memuat hasil klik tombol pada layar ponsel (16 tombol pertama): bangun menu, modal, dan tab versi mobile dengan perubahan yang sama. Layar sentuh tidak punya hover, jadi tidak ada bagian hover mobile.
+17. Di baris gerak, ukuran LxT hanya ditulis di sampel pertama dan di sampel yang ukurannya berubah; sampel tanpa ukuran memakai ukuran sampel sebelumnya dalam baris itu.
 
 """
 
@@ -1947,10 +1948,13 @@ def _motion_lines(raw, limit: int = 18, samples: int = 8) -> list[str]:
                 rows.append(r)
         if len(rows) > samples:
             rows = [rows[round(k * (len(rows) - 1) / (samples - 1))] for k in range(samples)]
-        cells = " | ".join(
-            f"{t}: {x},{y} {w}x{h}" + (f" o{o:g}" if o != 1 else "") + (f" {tr}" if tr else "")
-            for t, x, y, w, h, o, tr in rows
-        )
+        parts: list[str] = []
+        prev = None
+        for t, x, y, w, h, o, tr in rows:
+            size = "" if prev == (w, h) else f" {w}x{h}"
+            prev = (w, h)
+            parts.append(f"{t}: {x},{y}{size}" + (f" o{o:g}" if o != 1 else "") + (f" {tr}" if tr else ""))
+        cells = " | ".join(parts)
         name = it.get("n", "?")
         g = groups.get(cells)
         if g is not None:

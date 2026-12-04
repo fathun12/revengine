@@ -19,7 +19,13 @@ def test_motion_lines_merges_identical_paths_and_compresses():
 def test_motion_lines_formats_opacity_and_transform():
     rows = [[0, 1, 2, 3, 4, 1, ""], [100, 1, 2, 3, 4, 0.5, "T 0,0 S 1 R 0"], [200, 1, 2, 3, 4, 0.5, "T 0,0 S 1 R 0"]]
     out = webui._motion_lines(json.dumps([_item("div.x", rows)]))
-    assert out == ["div.x | 0: 1,2 3x4 | 100: 1,2 3x4 o0.5 T 0,0 S 1 R 0"]
+    assert out == ["div.x | 0: 1,2 3x4 | 100: 1,2 o0.5 T 0,0 S 1 R 0"]
+
+
+def test_motion_lines_writes_size_when_it_changes():
+    rows = [[0, 0, 0, 10, 10, 1, ""], [100, 5, 0, 12, 10, 1, ""]]
+    out = webui._motion_lines(json.dumps([_item("a", rows)]))
+    assert out == ["a | 0: 0,0 10x10 | 100: 5,0 12x10"]
 
 
 def test_motion_lines_bad_input():
