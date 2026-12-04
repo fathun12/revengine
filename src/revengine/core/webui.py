@@ -372,6 +372,7 @@ DEFS = r"""
       if (c.clipPath !== 'none') o.push('clip-path ' + short(c.clipPath, 60));
       if (c.mixBlendMode !== 'normal') o.push('blend ' + c.mixBlendMode);
       if (c.objectFit && c.objectFit !== 'fill' && /^(IMG|VIDEO)$/.test(e.tagName.toUpperCase())) o.push('object-fit ' + c.objectFit);
+      if (c.visibility !== pc.visibility) o.push('visibility ' + c.visibility);
       if (c.cursor === 'pointer') o.push('cursor pointer');
       if (c.willChange !== 'auto') o.push('will-change ' + c.willChange);
       const hasText = [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim());
@@ -404,7 +405,7 @@ DEFS = r"""
       for (const k of e.children) {
         if (SKIPT.test(k.tagName.toUpperCase())) continue;
         const c = getComputedStyle(k);
-        if (c.display === 'none' || c.visibility === 'hidden') continue;
+        if (c.display === 'none') continue;
         const r = k.getBoundingClientRect();
         if (r.width === 0 && r.height === 0 && c.position !== 'fixed') {
           if (c.overflowX === 'visible' && c.overflowY === 'visible') walk(k, depth, pc);
