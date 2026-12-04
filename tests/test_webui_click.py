@@ -167,7 +167,7 @@ def test_click_states_clicks_sibling_first_when_nothing_changes(monkeypatch):
                 return "ok"
             if "getAttributeNames" in code:
                 return json.dumps({"aria-pressed": "true"})
-            if "previousElementSibling" in code:
+            if "parentElement" in code:
                 return "1" if "all[0]" in code else "0"
             if "all.slice(16, 30)" in code:
                 return "[]"
@@ -182,3 +182,24 @@ def test_click_states_clicks_sibling_first_when_nothing_changes(monkeypatch):
     assert "atribut tombol sebelum klik: aria-pressed=true" in text
     assert '### button "A (setelah klik saudara "B")"' in text
     assert "div#stage" in text.split("setelah klik saudara")[1]
+
+
+def test_click_states_notes_missing_neighbor(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+
+    class NoNb(Fake):
+        def js(self, code):
+            if "getAttributeNames" in code:
+                return json.dumps({"aria-pressed": "true"})
+            if "parentElement" in code:
+                return "-1"
+            if "all.slice(16, 30)" in code:
+                return "[]"
+            if "all.slice(0, 16)" in code:
+                return json.dumps([{"sel": "button", "text": "A"}, {"sel": "button", "text": "B"}])
+            if "__rvUiTree" in code:
+                return json.dumps({"tree": BASE})
+            return super().js(code)
+
+    text = "\n".join(_click_states(NoNb(), "https://x.test/", 0))
+    assert "(tidak ada tombol tetangga)" in text

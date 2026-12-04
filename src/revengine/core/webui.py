@@ -1312,6 +1312,19 @@ _CLICK_LIST = _CLICK_SEL + r"""
 
 
 _CLICK_MORE = _CLICK_LIST.replace("all.slice(0, 16)", "all.slice(16, 30)")
+_NEIGHBOR = r"""
+  const e = all[IDX];
+  let p = e.parentElement;
+  let g = [];
+  for (let d = 0; d < 5 && p; d++) {
+    g = all.filter((x) => p.contains(x));
+    if (g.length >= 2) break;
+    p = p.parentElement;
+  }
+  if (g.length < 2) return '-1';
+  const k = g.indexOf(e);
+  return String(all.indexOf(g[k + 1] || g[k - 1]));
+})()"""
 
 
 _SCROLLS = r"""(() => JSON.stringify([...document.querySelectorAll('*')].filter((e) => e.scrollLeft > 0).slice(0, 10).map((e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + '.' + String(e.className).trim().split(/\s+/).slice(0, 2).join('.') + ' ' + Math.round(e.scrollLeft))))()"""
@@ -1391,8 +1404,9 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
         if diff or mo or tx or len(cands) < 2:
             continue
         try:
-            j = int(cdp.js(_CLICK_SEL + "  const e = all[" + str(i) + "]; const s = [e.previousElementSibling, e.nextElementSibling].find((x) => x && all.includes(x)); return String(s ? all.indexOf(s) : -1);\n})()"))
+            j = int(cdp.js(_CLICK_SEL + _NEIGHBOR.replace("IDX", str(i))))
             if j < 0 or j >= len(cands):
+                again.append(({"sel": c.get("sel"), "text": str(c.get("text")) + " (tidak ada tombol tetangga)"}, [], [], [], ""))
                 continue
             load()
             cdp.js(_CLICK_SEL + "  all[" + str(j) + "].scrollIntoView({block: 'center'}); all[" + str(j) + "].click(); return 'ok';\n})()")
@@ -1407,7 +1421,8 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
             time.sleep(0.7)
             mo2 = _motion_lines(cdp.js("window.__rvMotionEnd()"))
             tx2 = _text_lines(cdp.js("window.__rvTextEnd()"))
-        except (RuntimeError, TimeoutError, ValueError, KeyError):
+        except (RuntimeError, TimeoutError, ValueError, KeyError) as exc:
+            again.append(({"sel": c.get("sel"), "text": str(c.get("text")) + " (klik tetangga gagal: " + type(exc).__name__ + " " + str(exc)[:80] + ")"}, [], [], [], ""))
             continue
         diff2 = [ln for ln in _dark_diff(before2, after2, 400, local) if ln.strip().split(" [", 1)[0] not in noisy][:60]
         again.append(({"sel": c.get("sel"), "text": str(c.get("text")) + ' (setelah klik saudara "' + str(cands[j].get("text")) + '")'}, diff2, mo2, tx2, ""))
