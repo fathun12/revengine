@@ -1325,6 +1325,35 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
     return head + out + [""]
 
 
+AI_HEADER = """# Tugas: buat ulang website ini persis
+
+Di bawah ini hasil scan UI sebuah website: pohon elemen (selector [x,y lebarxtinggi] lalu properti), variabel CSS, keyframes, tampilan desktop 1366x768 dan mobile 390x844, beda mode gelap, reveal saat gulir, hover, dan hasil klik.
+
+Aturan:
+1. Bangun website dengan layout, ukuran, jarak, warna, font, bayangan, radius, animasi, reveal, hover, dan efek klik yang SAMA dengan data ini. Pakai angka dari data, jangan menebak.
+2. Kerjakan bertahap: kerangka dan variabel CSS dulu, lalu satu section per langkah, lalu animasi dan interaksi, lalu mobile dan mode gelap.
+3. Gambar: pakai URL src yang tertulis. Teks isi: ambil dari bagian "Teks isi halaman" di akhir.
+4. Kalau ada nilai yang tidak ada di data, tanyakan dulu, jangan karang.
+
+"""
+
+
+def ai_package(folder, out_dir) -> "Path":
+    """Write one Markdown file (instruction + ui.md + page text) that an AI can use to rebuild the page."""
+    from pathlib import Path
+
+    folder, out_dir = Path(folder), Path(out_dir)
+    ui = (folder / "ui.md").read_text(encoding="utf-8")
+    page = folder / "page.md"
+    text = AI_HEADER + ui
+    if page.is_file():
+        text += "\n\n# Teks isi halaman\n\n" + page.read_text(encoding="utf-8")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / f"{folder.name}-untuk-AI.md"
+    target.write_text(text, encoding="utf-8")
+    return target
+
+
 def ui_stats(folder) -> str:
     """One-line summary of a saved ui.md: element counts per section, svg, hidden, clicks."""
     import re

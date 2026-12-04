@@ -258,8 +258,7 @@ def _run_webui() -> None:
         return
     try:
         website.check_url(url, False)
-        raw = (questionary.text("Berapa halaman? (1 = hanya halaman ini, maksimal 1000, sekitar 45 detik per halaman):", default="1").ask() or "1").strip()
-        count = int(raw) if raw.isdigit() else 1
+        count = 1
         console.print(escape(webui.WARNING))
         console.print(escape(url))
         if not questionary.confirm("Lanjut?", default=False).ask():
@@ -278,10 +277,15 @@ def _run_webui() -> None:
         console.print(f"Ringkasan crawl: {escape(str(index))}")
     if skipped or failed:
         console.print(f"[yellow]Dilewati robots.txt: {len(skipped)}, gagal dibuka: {len(failed)}[/yellow]")
+    if not done:
+        return
     folder = done[0][1]
-    if (folder / "prompt.txt").is_file() and _copy_to_clipboard(folder / "prompt.txt"):
-        console.print("[green]Prompt Lanjutan sudah disalin. Tekan Ctrl+V di chat AI.[/green]")
-    _offer_markdown(done, index)
+    try:
+        target = webui.ai_package(folder, Path.home() / "Downloads")
+        console.print(f"[bold green]Selesai.[/bold green] File untuk AI: {escape(str(target))}")
+        console.print("Lampirkan file itu ke chat AI. Perintah membuat ulang websitenya sudah ada di dalamnya.")
+    except OSError as exc:
+        console.print(f"[red]Gagal menyimpan file untuk AI:[/red] {escape(str(exc))}")
 
 
 def _offer_markdown(done, index) -> None:
