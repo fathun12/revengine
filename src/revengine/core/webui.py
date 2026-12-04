@@ -1243,6 +1243,7 @@ def _dark_diff(light: str, dark: str, limit: int = 400) -> list[str]:
     import re
 
     def key(ln: str) -> str:
+        ln = re.sub(r"\s\"[^\"]*\"$", "", ln.rstrip())
         return re.sub(r"\[-?\d+,-?\d+ \d+x\d+\]|\[\d+x\d+\]", "[]", ln)
 
     seen = {key(ln) for ln in light.splitlines()}
