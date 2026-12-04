@@ -67,3 +67,15 @@ def test_screen_scan_starts_recorder_in_the_same_call_as_the_jump(monkeypatch):
     assert any("scrollTo({top: 12000" in s and "__rvMotionStart(2600" in s for s in c.scripts)
     assert any("scrollTo({top: 11232" in s for s in c.scripts)
     assert any(m == "Input.dispatchMouseEvent" for m, _ in c.calls)
+
+
+def test_screen_scan_scrolls_slowly_and_records_second_block(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+    c = _Cdp({
+        "JSON.stringify({v: innerHeight": json.dumps({"v": 768, "w": 1366}),
+        "__rvMotionEnd": json.dumps([{"n": "div.f", "d": 1, "r": [[0, 1, 2, 3, 4, 0, ""], [100, 1, 2, 3, 4, 1, ""]]}]),
+        "__rvTextEnd": "[]",
+    })
+    text = "\n".join(webui._screen_scan(c, "http://x/", 0.0, 12000))
+    assert "gerak saat digulir pelan ke layar ini (24 px per 50 ms dari y=11232" in text
+    assert any("setInterval" in s and "var s = 11232" in s and "__rvMotionStart(" in s for s in c.scripts)

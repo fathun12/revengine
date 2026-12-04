@@ -1512,6 +1512,7 @@ Aturan:
 16. Bagian "Klik terukur Mobile 390x844" memuat hasil klik tombol pada layar ponsel (16 tombol pertama): bangun menu, modal, dan tab versi mobile dengan perubahan yang sama. Layar sentuh tidak punya hover, jadi tidak ada bagian hover mobile.
 17. Di baris gerak, ukuran LxT hanya ditulis di sampel pertama dan di sampel yang ukurannya berubah; sampel tanpa ukuran memakai ukuran sampel sebelumnya dalam baris itu.
 18. Bagian "Layar tunggal" berarti hanya satu layar halaman yang diukur: pohon sudah dipotong ke elemen di layar itu, dan gerak dicatat mulai saat layar itu dicapai lewat lompatan gulir (animasi masuk atau reveal). Bagian lain halaman, mobile, dan mode gelap sengaja tidak ada: jangan dikarang.
+19. Blok "gerak saat digulir pelan" di bagian Layar tunggal adalah gerak elemen saat halaman digulir 24 px tiap 50 ms ke layar itu: pakai untuk animasi yang terikat posisi gulir (parallax, footer tersingkap, scrub); tiru kurvanya terhadap posisi gulir, bukan terhadap waktu.
 
 """
 
@@ -2163,6 +2164,17 @@ def _screen_scan(cdp, landed: str, settle: float, y: int) -> list[str]:
     time.sleep(3.0)
     idle = _motion_lines(cdp.js("window.__rvMotionEnd()"))
     idle_txt = _text_lines(cdp.js("window.__rvTextEnd()"))
+    slow: list[str] = []
+    slow_txt: list[str] = []
+    start = max(y - v, 0)
+    if y > start:
+        cdp.js("window.scrollTo({top: " + str(start) + ", behavior: 'instant'})")
+        time.sleep(1.0)
+        steps = math.ceil((y - start) / 24)
+        cdp.js("(function () { window.__rvMotionStart(" + str(steps * 50 + 1000) + ", 100); var s = " + str(start) + ", id = setInterval(function () { s = Math.min(s + 24, " + str(y) + "); window.scrollTo({top: s, behavior: 'instant'}); if (s >= " + str(y) + ") clearInterval(id); }, 50); return 'ok'; })()")
+        time.sleep(steps * 0.05 + 1.4)
+        slow = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+        slow_txt = _text_lines(cdp.js("window.__rvTextEnd()"))
     move: list[str] = []
     move_txt: list[str] = []
     for row, fy in enumerate((v // 2, v // 4, v * 3 // 4)):
@@ -2180,11 +2192,15 @@ def _screen_scan(cdp, landed: str, settle: float, y: int) -> list[str]:
         out += ["gerak sejak layar ini dicapai lewat lompatan gulir (animasi masuk atau reveal, lalu gerak sendiri; cuplikan tiap 100 ms selama 2,6 dtk):", "```"] + idle + ["```"]
     if idle_txt:
         out += ["teks yang berubah sendiri:", "```"] + idle_txt + ["```"]
+    if slow:
+        out += [f"gerak saat digulir pelan ke layar ini (24 px per 50 ms dari y={start}; menangkap kurva animasi yang terikat posisi gulir):", "```"] + slow + ["```"]
+    if slow_txt:
+        out += ["teks berubah saat digulir pelan:", "```"] + slow_txt + ["```"]
     if move:
         out += [f"kursor bergerak kiri ke kanan di y={v // 2}, x {w * 2 // 12} sampai {w * 10 // 12}, 150 ms per langkah:", "```"] + move + ["```"]
     if move_txt:
         out += [f"teks yang berubah saat kursor menyapu di y={v // 4}, {v // 2}, {v * 3 // 4}:", "```"] + move_txt[:8] + ["```"]
-    if not (idle or idle_txt or move or move_txt):
+    if not (idle or idle_txt or move or move_txt or slow or slow_txt):
         out.append("tanpa gerak dan tanpa perubahan teks")
     return out + [""]
 
