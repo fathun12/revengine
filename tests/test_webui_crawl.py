@@ -399,6 +399,14 @@ def test_dark_diff_ignores_position_shift_and_leaf_info():
     assert "naturalWidth" in js and "viewBox" in js and "poster" in js
 
 
+def test_dark_diff_ignores_size_drift_and_keeps_full_image_src():
+    light = "body [1366x7960] font x\n  div.a [0,0 1366x100] latar rgb(1, 1, 1)"
+    dark = "body [1366x7938] font x\n  div.a [0,0 1366x90] latar rgb(2, 2, 2)"
+    assert webui._dark_diff(light, dark) == ["  div.a [0,0 1366x90] latar rgb(2, 2, 2)"]
+    js = next(v for v in vars(webui).values() if isinstance(v, str) and "window.__rvUiTree" in v)
+    assert "'data:' : u, 300" in js
+
+
 def test_mcp_markdown_tools(monkeypatch, tmp_path):
     from types import SimpleNamespace
 

@@ -393,7 +393,7 @@ DEFS = r"""
     };
     const leaf = (k) => {
       const t = k.tagName.toUpperCase();
-      if (t === 'IMG') { const u = k.currentSrc || k.getAttribute('src') || ''; return ' src ' + short(u.indexOf('data:') === 0 ? 'data:' : u, 100) + (k.naturalWidth ? ' natural ' + k.naturalWidth + 'x' + k.naturalHeight : ''); }
+      if (t === 'IMG') { const u = k.currentSrc || k.getAttribute('src') || ''; return ' src ' + short(u.indexOf('data:') === 0 ? 'data:' : u, 300) + (k.naturalWidth ? ' natural ' + k.naturalWidth + 'x' + k.naturalHeight : ''); }
       if (t === 'SVG') return k.getAttribute('viewBox') ? ' viewBox ' + k.getAttribute('viewBox') : '';
       if (t === 'VIDEO') return ' video' + (k.getAttribute('poster') ? ' poster ' + short(k.getAttribute('poster'), 100) : '');
       return '';
@@ -1239,7 +1239,7 @@ def _dark_diff(light: str, dark: str, limit: int = 400) -> list[str]:
     import re
 
     def key(ln: str) -> str:
-        return re.sub(r"\[-?\d+,-?\d+ ", "[", ln)
+        return re.sub(r"\[-?\d+,-?\d+ \d+x\d+\]|\[\d+x\d+\]", "[]", ln)
 
     seen = {key(ln) for ln in light.splitlines()}
     lines = [ln for ln in dark.splitlines() if key(ln) not in seen]
@@ -1316,7 +1316,7 @@ def _ui_markdown(url: str, prep: dict, tree: str, mobile_tree: str = "", final=N
         out += ["## Mobile 390x844", "```", mobile_tree, "```", ""]
     if dark is not None:
         if dark:
-            out += ["## Mode gelap 1366x768 (prefers-color-scheme: dark), hanya baris yang berbeda dari mode terang", "```"] + dark + ["```", ""]
+            out += ["## Mode gelap 1366x768 (prefers-color-scheme: dark), hanya baris yang berbeda dari mode terang (posisi dan ukuran kotak diabaikan saat membandingkan)", "```"] + dark + ["```", ""]
         else:
             out += ["## Mode gelap", "Tidak ada perbedaan: tampilan tidak berubah lewat prefers-color-scheme (tema yang diatur tombol atau kelas tidak ikut terukur).", ""]
     out += _ui_behavior(final, hovers)
