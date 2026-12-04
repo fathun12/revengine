@@ -1401,7 +1401,7 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
         if s0 != s1:
             diff.append(f"scrollLeft {s0} -> {s1}")
         results.append((c, diff, mo, tx, at))
-        if diff or mo or tx or len(cands) < 2:
+        if not ("aria-pressed=true" in at or "aria-selected=true" in at) or len(cands) < 2:
             continue
         try:
             j = int(cdp.js(_CLICK_SEL + _NEIGHBOR.replace("IDX", str(i))))

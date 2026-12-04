@@ -203,3 +203,25 @@ def test_click_states_notes_missing_neighbor(monkeypatch):
 
     text = "\n".join(_click_states(NoNb(), "https://x.test/", 0))
     assert "(tidak ada tombol tetangga)" in text
+
+
+def test_click_states_pressed_button_retried_even_with_tree_diff(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+
+    class Pressed(Fake):
+        def js(self, code):
+            if ".click()" in code:
+                self.clicked = True
+                return "ok"
+            if "getAttributeNames" in code:
+                return json.dumps({"aria-pressed": "true"})
+            if "parentElement" in code:
+                return "1"
+            if "all.slice(16, 30)" in code:
+                return "[]"
+            if "all.slice(0, 16)" in code:
+                return json.dumps([{"sel": "button", "text": "A"}, {"sel": "button", "text": "B"}])
+            return super().js(code)
+
+    text = "\n".join(_click_states(Pressed(), "https://x.test/", 0))
+    assert '(setelah klik saudara "B")' in text
