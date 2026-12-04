@@ -117,3 +117,34 @@ def test_click_states_drops_selector_that_keeps_changing(monkeypatch):
     text = "\n".join(_click_states(Anim(), "https://x.test/", 0))
     assert "span.dot" not in text
     assert "div#panel" in text
+
+
+def test_click_states_drops_selector_common_to_many_blocks(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+
+    class Many(Fake):
+        idx = None
+
+        def call(self, method, **kw):
+            if method == "Page.navigate":
+                self.idx = None
+            return super().call(method, **kw)
+
+        def js(self, code):
+            if ".click()" in code:
+                self.idx = int(code.split("all[")[1].split("]")[0])
+                return "ok"
+            if "querySelectorAll" in code and "scrollIntoView" not in code and "scrollLeft" not in code:
+                return json.dumps([{"sel": f"button.b{i}", "text": str(i)} for i in range(4)])
+            if "__rvUiTree" in code:
+                tree = BASE
+                if self.idx is not None:
+                    tree += '\n  span.dot [0,0 2x2] latar rgba(1, 1, 1, 0.5)'
+                    if self.idx == 0:
+                        tree += '\n  div#only [0,0 9x9] opacity 1'
+                return json.dumps({"tree": tree})
+            return super().js(code)
+
+    text = "\n".join(_click_states(Many(), "https://x.test/", 0))
+    assert "span.dot" not in text
+    assert "div#only" in text

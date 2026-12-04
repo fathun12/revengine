@@ -1285,6 +1285,7 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
     idle = json.loads(cdp.js("window.__rvUiTree()")).get("tree", "")
     drift = tuple(_dark_diff(base, idle, 100000))
     out: list[str] = []
+    results: list = []
     for i, c in enumerate(cands):
         try:
             load()
@@ -1305,9 +1306,17 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
         diff = [ln for ln in _dark_diff(before, after, 400, local) if ln.strip().split(" [", 1)[0] not in noisy][:25]
         if s0 != s1:
             diff.append(f"scrollLeft {s0} -> {s1}")
+        results.append((c, diff))
+    freq: dict[str, int] = {}
+    for _, d in results:
+        for k in {ln.strip().split(" [", 1)[0] for ln in d if not ln.startswith("scrollLeft")}:
+            freq[k] = freq.get(k, 0) + 1
+    common = {k for k, v in freq.items() if len(results) >= 4 and v >= max(4, len(results) // 3)}
+    for c, d in results:
+        d = [ln for ln in d if ln.startswith("scrollLeft") or ln.strip().split(" [", 1)[0] not in common][:25]
         out.append(f"### {c.get('sel')} \"{c.get('text')}\"")
-        if diff:
-            out += ["```"] + [ln[:200] for ln in diff] + ["```"]
+        if d:
+            out += ["```"] + [ln[:200] for ln in d] + ["```"]
         else:
             out.append("tanpa perubahan pohon")
     if not out:
