@@ -95,3 +95,25 @@ def test_click_states_reports_scroll_left(monkeypatch):
     text = "\n".join(_click_states(Scroll(), "https://x.test/", 0))
     assert "scrollLeft [] -> " in text.replace("'", "") or "scrollLeft" in text
     assert "ul.track 240" in text
+
+
+def test_click_states_drops_selector_that_keeps_changing(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+
+    class Anim(Fake):
+        def __init__(self):
+            super().__init__()
+            self.n = 0
+
+        def js(self, code):
+            if "__rvUiTree" in code and ".click()" not in code:
+                self.n += 1
+                tree = BASE + f'\n  span.dot [0,0 2x2] latar rgba(1, 1, 1, 0.{self.n})'
+                if self.clicked:
+                    tree += EXTRA
+                return json.dumps({"tree": tree})
+            return super().js(code)
+
+    text = "\n".join(_click_states(Anim(), "https://x.test/", 0))
+    assert "span.dot" not in text
+    assert "div#panel" in text

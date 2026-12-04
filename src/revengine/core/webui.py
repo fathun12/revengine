@@ -1301,7 +1301,8 @@ def _click_states(cdp, landed: str, settle: float) -> list[str]:
             s1 = cdp.js(_SCROLLS)
         except (RuntimeError, TimeoutError, ValueError, KeyError):
             continue
-        diff = _dark_diff(before, after, 25, local)
+        noisy = {ln.strip().split(" [", 1)[0] for ln in local}
+        diff = [ln for ln in _dark_diff(before, after, 400, local) if ln.strip().split(" [", 1)[0] not in noisy][:25]
         if s0 != s1:
             diff.append(f"scrollLeft {s0} -> {s1}")
         out.append(f"### {c.get('sel')} \"{c.get('text')}\"")
