@@ -105,3 +105,27 @@ def test_in_window_keeps_only_elements_touching_the_window():
     out = json.loads(webui._in_window(json.dumps(items), 7831, 8599))
     assert [i["n"] for i in out] == ["b"]
     assert webui._in_window("bukan json", 0, 10) == "[]"
+
+
+def test_in_window_keeps_pinned_items_with_screen_positions():
+    items = [
+        {"n": "p", "d": 1, "pin": True, "r": [[0, 0, 10, 5, 5, 1, ""], [100, 0, 10, 5, 5, 1, "B 20"]]},
+        {"n": "far", "d": 1, "r": [[0, 0, 100, 5, 5, 1, ""]]},
+    ]
+    out = json.loads(webui._in_window(json.dumps(items), 7000, 8000))
+    assert [i["n"] for i in out] == ["p"]
+
+
+def test_screen_scan_scrolls_up_with_mouse_wheel(monkeypatch):
+    monkeypatch.setattr(webui.time, "sleep", lambda s: None)
+    c = _Cdp({
+        "JSON.stringify({v: innerHeight": json.dumps({"v": 768, "w": 1366}),
+        "Math.max(document.documentElement.scrollHeight - innerHeight": "9000",
+        "__rvMotionEnd": "[]",
+        "__rvTextEnd": "[]",
+    })
+    webui._screen_scan(c, "http://x/", 0.0, 8000)
+    wheels = [kw for m, kw in c.calls if m == "Input.dispatchMouseEvent" and kw.get("type") == "mouseWheel"]
+    assert len(wheels) == 96
+    assert all(kw["deltaY"] == -24 and kw["x"] == 683 and kw["y"] == 384 for kw in wheels)
+    assert any("__rvKeepPinned = true" in s and "__rvMotionStart(" in s for s in c.scripts)

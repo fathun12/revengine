@@ -1805,17 +1805,19 @@ _MOTION = r"""
     clearInterval(window.__rvMotionId);
     var out = [], pin = new Set(), cand = [];
     (window.__rvMotionData || new Map()).forEach(function (e, el) {
-      var sig = {}, n = 0, d = 0, i, vsig = {}, vn = 0;
+      var sig = {}, n = 0, d = 0, i, vsig = {}, vn = 0, rsig = {}, rc = 0;
       for (i = 0; i < e.r.length; i++) {
         var k = e.r[i].slice(1).join('|');
         if (!sig[k]) { sig[k] = 1; n++; }
+        var rq = (String(e.r[i][6]).match(/(?:^| )[CB] .*$/) || [''])[0];
+        if (!rsig[rq]) { rsig[rq] = 1; rc++; }
         if (sc) { var vk = [e.r[i][1], e.r[i][2] - (sc[e.r[i][0]] || 0), e.r[i][3], e.r[i][4], e.r[i][5], e.r[i][6]].join('|'); if (!vsig[vk]) { vsig[vk] = 1; vn++; } }
         if (i) d += Math.abs(e.r[i][1] - e.r[i - 1][1]) + Math.abs(e.r[i][2] - e.r[i - 1][2]) + Math.abs(e.r[i][3] - e.r[i - 1][3]) + Math.abs(e.r[i][4] - e.r[i - 1][4]);
       }
       var pn = !!(sc && window.__rvKeepPinned && n > 1 && vn === 1);
       if (n > 1 && (!sc || vn > 1 || pn)) {
         if (pn) pin.add(el);
-        cand.push([el, pn, {n: e.n, d: d, r: pn ? e.r.map(function (q) { return [q[0], q[1], q[2] - (sc[q[0]] || 0), q[3], q[4], q[5], q[6]]; }) : e.r}]);
+        cand.push([el, pn, {n: e.n, d: d + (rc > 1 ? 100000 : 0), pin: pn, r: pn ? e.r.map(function (q) { return [q[0], q[1], q[2] - (sc[q[0]] || 0), q[3], q[4], q[5], q[6]]; }) : e.r}]);
       }
     });
     cand.forEach(function (c) { if (!c[1] || !c[0].parentElement || !pin.has(c[0].parentElement)) out.push(c[2]); });
@@ -2150,7 +2152,7 @@ def _in_window(raw, y0: int, y1: int) -> str:
         return "[]"
     if not isinstance(items, list):
         return "[]"
-    keep = [it for it in items if isinstance(it, dict) and any(r[2] < y1 and r[2] + r[4] > y0 for r in it.get("r", []))]
+    keep = [it for it in items if isinstance(it, dict) and (it.get("pin") or any(r[2] < y1 and r[2] + r[4] > y0 for r in it.get("r", [])))]
     return json.dumps(keep)
 
 
@@ -2251,9 +2253,12 @@ def _screen_scan(cdp, landed: str, settle: float, y: int) -> list[str]:
         cdp.js("window.scrollTo({top: " + str(up_from) + ", behavior: 'instant'})")
         time.sleep(1.0)
         up_steps = math.ceil((up_from - up_to) / 24)
-        cdp.js("(function () { window.__rvDocY = true; window.__rvKeepPinned = true; window.__rvScrollLog = []; window.__rvMotionStart(" + str(up_steps * 50 + 1000) + ", 100); var s = " + str(up_from) + ", id = setInterval(function () { s = Math.max(s - 24, " + str(up_to) + "); window.scrollTo({top: s, behavior: 'instant'}); if (s <= " + str(up_to) + ") clearInterval(id); }, 50); return 'ok'; })()")
-        time.sleep(up_steps * 0.05 + 1.4)
-        up = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+        cdp.js("(window.__rvDocY = true, window.__rvKeepPinned = true, window.__rvScrollLog = [], window.__rvMotionStart(" + str(up_steps * 90 + 1500) + ", 100))")
+        for _ in range(up_steps):
+            cdp.call("Input.dispatchMouseEvent", type="mouseWheel", x=w // 2, y=v // 2, deltaX=0, deltaY=-24)
+            time.sleep(0.05)
+        time.sleep(1.4)
+        up = _motion_lines(_in_window(cdp.js("window.__rvMotionEnd()"), y - v // 2, y + v))
         up_txt = _text_lines(cdp.js("window.__rvTextEnd()"))
         up_log = _scroll_log(cdp.js("JSON.stringify(window.__rvScrollLog || [])"))
         cdp.js("window.__rvDocY = false; window.__rvKeepPinned = false")
@@ -2281,7 +2286,7 @@ def _screen_scan(cdp, landed: str, settle: float, y: int) -> list[str]:
     if slow_txt:
         out += ["teks berubah saat digulir pelan:", "```"] + slow_txt + ["```"]
     if up:
-        out += [f"gerak saat digulir NAIK dari y={up_from} ke y={up_to} (halaman dimuat ulang; gulir 24 px per 50 ms; elemen yang menempel di layar ditulis dengan posisi di layar dan hanya yang terluar, lainnya y = posisi di dokumen; B = border-radius dari kiri-atas, kanan-atas, kanan-bawah, kiri-bawah, satu angka bila sama; C = clip-path):", "```"] + up + ["```"]
+        out += [f"gerak saat digulir NAIK dari y={up_from} ke y={up_to} (halaman dimuat ulang; gulir lewat roda mouse, 24 px per 50 ms; elemen yang menempel di layar ditulis dengan posisi di layar dan hanya yang terluar, lainnya y = posisi di dokumen; B = border-radius dari kiri-atas, kanan-atas, kanan-bawah, kiri-bawah, satu angka bila sama; C = clip-path):", "```"] + up + ["```"]
         if up_log:
             out.append("posisi gulir sebenarnya (waktu ms: scrollY): " + up_log)
     if up_txt:
