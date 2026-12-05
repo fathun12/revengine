@@ -1731,6 +1731,12 @@ _MOTION = r"""
     if (!v || v === 'none') return '';
     return ' C ' + v.replace(/-?\d+\.\d+/g, function (x) { return String(Math.round(parseFloat(x))); }).slice(0, 80);
   }
+  function rd(cs) {
+    var f = function (x) { return x.indexOf('%') >= 0 ? x : String(Math.round(parseFloat(x) || 0)); };
+    var a = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map(f);
+    if (a.every(function (x) { return x === '0'; })) return '';
+    return ' B ' + (a.every(function (x) { return x === a[0]; }) ? a[0] : a.join(' '));
+  }
   window.__rvMotionStart = function (ms, every) {
     var data = new Map();
     var tdata = new Map();
@@ -1783,7 +1789,7 @@ _MOTION = r"""
         var cs = getComputedStyle(el);
         var e = data.get(el);
         if (!e) { e = {n: nm(el), r: []}; data.set(el, e); }
-        e.r.push([t, Math.round(r.left), Math.round(r.top + (window.__rvDocY ? window.scrollY : 0)), Math.round(r.width), Math.round(r.height), Math.round(parseFloat(cs.opacity) * 100) / 100, (tf(cs.transform) + cp(cs)).trim()]);
+        e.r.push([t, Math.round(r.left), Math.round(r.top + (window.__rvDocY ? window.scrollY : 0)), Math.round(r.width), Math.round(r.height), Math.round(parseFloat(cs.opacity) * 100) / 100, (tf(cs.transform) + cp(cs) + rd(cs)).trim()]);
       }
     }
     window.__rvMotionData = data;
@@ -1797,8 +1803,8 @@ _MOTION = r"""
     var sc = null;
     if (window.__rvDocY && window.__rvScrollLog && window.__rvScrollLog.length) { sc = {}; window.__rvScrollLog.forEach(function (p) { sc[p[0]] = p[1]; }); }
     clearInterval(window.__rvMotionId);
-    var out = [];
-    (window.__rvMotionData || new Map()).forEach(function (e) {
+    var out = [], pin = new Set(), cand = [];
+    (window.__rvMotionData || new Map()).forEach(function (e, el) {
       var sig = {}, n = 0, d = 0, i, vsig = {}, vn = 0;
       for (i = 0; i < e.r.length; i++) {
         var k = e.r[i].slice(1).join('|');
@@ -1806,8 +1812,13 @@ _MOTION = r"""
         if (sc) { var vk = [e.r[i][1], e.r[i][2] - (sc[e.r[i][0]] || 0), e.r[i][3], e.r[i][4], e.r[i][5], e.r[i][6]].join('|'); if (!vsig[vk]) { vsig[vk] = 1; vn++; } }
         if (i) d += Math.abs(e.r[i][1] - e.r[i - 1][1]) + Math.abs(e.r[i][2] - e.r[i - 1][2]) + Math.abs(e.r[i][3] - e.r[i - 1][3]) + Math.abs(e.r[i][4] - e.r[i - 1][4]);
       }
-      if (n > 1 && (!sc || vn > 1)) out.push({n: e.n, d: d, r: e.r});
+      var pn = !!(sc && window.__rvKeepPinned && n > 1 && vn === 1);
+      if (n > 1 && (!sc || vn > 1 || pn)) {
+        if (pn) pin.add(el);
+        cand.push([el, pn, {n: e.n, d: d, r: pn ? e.r.map(function (q) { return [q[0], q[1], q[2] - (sc[q[0]] || 0), q[3], q[4], q[5], q[6]]; }) : e.r}]);
+      }
     });
+    cand.forEach(function (c) { if (!c[1] || !c[0].parentElement || !pin.has(c[0].parentElement)) out.push(c[2]); });
     out.sort(function (a, b) { return b.d - a.d; });
     return JSON.stringify(out.slice(0, 300));
   };
@@ -2225,6 +2236,27 @@ def _screen_scan(cdp, landed: str, settle: float, y: int) -> list[str]:
         slow_txt = _text_lines(cdp.js("window.__rvTextEnd()"))
         slow_log = _scroll_log(cdp.js("JSON.stringify(window.__rvScrollLog || [])"))
         cdp.js("window.__rvDocY = false")
+    up: list[str] = []
+    up_txt: list[str] = []
+    up_log = ""
+    up_from = up_to = 0
+    _load_page(cdp, landed, settle)
+    try:
+        max_y = int(float(cdp.js("Math.max(document.documentElement.scrollHeight - innerHeight, 0)")))
+    except (TypeError, ValueError, RuntimeError):
+        max_y = 0
+    up_from = min(y + v, max_y)
+    up_to = max(up_from - 3 * v, 0)
+    if up_from > up_to:
+        cdp.js("window.scrollTo({top: " + str(up_from) + ", behavior: 'instant'})")
+        time.sleep(1.0)
+        up_steps = math.ceil((up_from - up_to) / 24)
+        cdp.js("(function () { window.__rvDocY = true; window.__rvKeepPinned = true; window.__rvScrollLog = []; window.__rvMotionStart(" + str(up_steps * 50 + 1000) + ", 100); var s = " + str(up_from) + ", id = setInterval(function () { s = Math.max(s - 24, " + str(up_to) + "); window.scrollTo({top: s, behavior: 'instant'}); if (s <= " + str(up_to) + ") clearInterval(id); }, 50); return 'ok'; })()")
+        time.sleep(up_steps * 0.05 + 1.4)
+        up = _motion_lines(cdp.js("window.__rvMotionEnd()"))
+        up_txt = _text_lines(cdp.js("window.__rvTextEnd()"))
+        up_log = _scroll_log(cdp.js("JSON.stringify(window.__rvScrollLog || [])"))
+        cdp.js("window.__rvDocY = false; window.__rvKeepPinned = false")
     move: list[str] = []
     move_txt: list[str] = []
     for row, fy in enumerate((v // 2, v // 4, v * 3 // 4)):
@@ -2248,11 +2280,17 @@ def _screen_scan(cdp, landed: str, settle: float, y: int) -> list[str]:
             out.append("posisi gulir sebenarnya (waktu ms: scrollY): " + slow_log)
     if slow_txt:
         out += ["teks berubah saat digulir pelan:", "```"] + slow_txt + ["```"]
+    if up:
+        out += [f"gerak saat digulir NAIK dari y={up_from} ke y={up_to} (halaman dimuat ulang; gulir 24 px per 50 ms; elemen yang menempel di layar ditulis dengan posisi di layar dan hanya yang terluar, lainnya y = posisi di dokumen; B = border-radius dari kiri-atas, kanan-atas, kanan-bawah, kiri-bawah, satu angka bila sama; C = clip-path):", "```"] + up + ["```"]
+        if up_log:
+            out.append("posisi gulir sebenarnya (waktu ms: scrollY): " + up_log)
+    if up_txt:
+        out += ["teks berubah saat digulir naik:", "```"] + up_txt + ["```"]
     if move:
         out += [f"kursor bergerak kiri ke kanan di y={v // 2}, x {w * 2 // 12} sampai {w * 10 // 12}, 150 ms per langkah:", "```"] + move + ["```"]
     if move_txt:
         out += [f"teks yang berubah saat kursor menyapu di y={v // 4}, {v // 2}, {v * 3 // 4}:", "```"] + move_txt[:8] + ["```"]
-    if not (idle or idle_txt or move or move_txt or slow or slow_txt):
+    if not (idle or idle_txt or move or move_txt or slow or slow_txt or up or up_txt):
         out.append("tanpa gerak dan tanpa perubahan teks")
     return out + [""]
 

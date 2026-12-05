@@ -1,4 +1,4 @@
-import json
+﻿import json
 
 from revengine.core import webui
 
@@ -80,7 +80,7 @@ def test_screen_scan_scrolls_slowly_and_records_second_block(monkeypatch):
     assert "gerak saat digulir pelan ke layar ini (halaman dimuat ulang; gulir 24 px per 50 ms dari y=10464" in text
     assert any("setInterval" in s and "var s = 10464" in s and "__rvMotionStart(" in s for s in c.scripts)
     assert any("__rvDocY = true" in s for s in c.scripts)
-    assert sum(1 for m, kw in c.calls if m == "Page.navigate") == 2
+    assert sum(1 for m, kw in c.calls if m == "Page.navigate") == 3
 
 
 def test_scroll_log_samples_and_formats():
@@ -94,7 +94,7 @@ def test_scroll_log_samples_and_formats():
 def test_motion_js_drops_viewport_fixed_elements_in_doc_mode():
     assert "vsig" in webui._MOTION
     assert "__rvScrollLog" in webui._MOTION
-    assert "(!sc || vn > 1)" in webui._MOTION
+    assert "(!sc || vn > 1 || pn)" in webui._MOTION
 
 
 def test_in_window_keeps_only_elements_touching_the_window():
