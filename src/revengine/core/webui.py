@@ -1726,6 +1726,11 @@ _MOTION = r"""
     var s2 = Math.sqrt(a[0] * a[0] + a[1] * a[1]);
     return 'T ' + r(a[4]) + ',' + r(a[5]) + ' S ' + (Math.round(s2 * 100) / 100) + ' R ' + r(Math.atan2(a[1], a[0]) * d);
   }
+  function cp(cs) {
+    var v = cs.clipPath;
+    if (!v || v === 'none') return '';
+    return ' C ' + v.replace(/-?\d+\.\d+/g, function (x) { return String(Math.round(parseFloat(x))); }).slice(0, 80);
+  }
   window.__rvMotionStart = function (ms, every) {
     var data = new Map();
     var tdata = new Map();
@@ -1778,7 +1783,7 @@ _MOTION = r"""
         var cs = getComputedStyle(el);
         var e = data.get(el);
         if (!e) { e = {n: nm(el), r: []}; data.set(el, e); }
-        e.r.push([t, Math.round(r.left), Math.round(r.top + (window.__rvDocY ? window.scrollY : 0)), Math.round(r.width), Math.round(r.height), Math.round(parseFloat(cs.opacity) * 100) / 100, tf(cs.transform)]);
+        e.r.push([t, Math.round(r.left), Math.round(r.top + (window.__rvDocY ? window.scrollY : 0)), Math.round(r.width), Math.round(r.height), Math.round(parseFloat(cs.opacity) * 100) / 100, (tf(cs.transform) + cp(cs)).trim()]);
       }
     }
     window.__rvMotionData = data;
